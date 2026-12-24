@@ -176,7 +176,10 @@ local function buildDome(folder: Folder)
 			panel.Material = Enum.Material.Glass
 			panel.Transparency = 0.78
 			panel.Reflectance = 0.08
-			panel.CanCollide = false
+			-- Solid. The shell itself is the barrier, so there is no way out
+			-- over the top either; the rim wall below only covers the seams
+			-- where flat panels meet on a curve.
+			panel.CanCollide = true
 			panel.CastShadow = false
 		end
 	end
@@ -209,8 +212,9 @@ local function buildDome(folder: Folder)
 	end
 end
 
--- The lattice is decorative and non-colliding, so an invisible wall around the
--- rim is what actually keeps fighters inside.
+-- The glass shell is solid, but flat panels on a curve leave hairline seams
+-- near the floor where a fast-moving character could squeeze through. This
+-- invisible wall closes the bottom of the dome so that cannot happen.
 local function buildContainment(folder: Folder)
 	local radius = ARENA.RADIUS
 	local segments = 24

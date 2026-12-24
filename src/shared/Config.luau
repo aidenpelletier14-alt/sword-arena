@@ -145,12 +145,13 @@ return table.freeze({
 		-- High in the sky, so the dome is the whole world and there is
 		-- nothing visible beneath it.
 		CENTER = Vector3.new(0, 500, 0),
-		RADIUS = 130,
+		RADIUS = 250,
 		-- Lattice density. Panels are generated per rib/segment cell, so
 		-- these also set how smooth the glass shell looks. Raising them
-		-- multiplies part count: ribs x segments x 2, roughly.
-		DOME_RIBS = 20,
-		DOME_SEGMENTS = 10,
+		-- multiplies part count: ribs x segments x 2, roughly. 24x12 comes
+		-- to about 750 parts, all anchored.
+		DOME_RIBS = 24,
+		DOME_SEGMENTS = 12,
 		DOME_RINGS = 3,
 	}),
 
@@ -159,8 +160,8 @@ return table.freeze({
 	TIME = table.freeze({
 		PER_SECOND = 1,
 		RINGS = table.freeze({
-			table.freeze({ radius = 26, multiplier = 3, color = Color3.fromRGB(255, 203, 72) }),
-			table.freeze({ radius = 62, multiplier = 2, color = Color3.fromRGB(236, 131, 56) }),
+			table.freeze({ radius = 50, multiplier = 3, color = Color3.fromRGB(255, 203, 72) }),
+			table.freeze({ radius = 120, multiplier = 2, color = Color3.fromRGB(236, 131, 56) }),
 		}) :: { { radius: number, multiplier: number, color: Color3 } },
 	}),
 

@@ -31,7 +31,8 @@ player drops straight into the dome, armed.
 - Click to **slash**, double-click to **lunge** — more damage, leaps forward,
   longer cooldown.
 - **Time** is the score and the currency: 1 per second alive inside the dome.
-  Stand in the orange ring for **2x**, the gold centre for **3x**. The HUD
+  Stand in the orange ring (120 studs out) for **2x**, the gold centre
+  (50 studs) for **3x**. The HUD
   shows how long this life has lasted and your banked total.
 - Click the **SWORDS** tab on the right edge to open the shop. Click a locked
   sword to buy it, an owned one to equip it, and the X to close. Purchases
@@ -105,12 +106,13 @@ second; dome size and density; spawn protection.
 The dome and the sword models are generated in code so the game is playable
 before you build anything.
 
-- **The dome** has a 130-stud radius: a metal lattice plus a glass shell of
+- **The dome** has a 250-stud radius: a metal lattice plus a glass shell of
   one flat panel per lattice cell, since Roblox has no curved surface.
   `DOME_RIBS` and `DOME_SEGMENTS` set how smooth it looks and roughly double
-  the part count between them — 20x10 comes to about 550 parts, all anchored.
-  Neither lattice nor glass collides; an invisible wall as tall as the dome is
-  what keeps fighters inside.
+  the part count between them — 24x12 comes to about 750 parts, all anchored.
+  The glass is **solid**, so the shell is the barrier in every direction,
+  including straight up. An invisible wall closes the seams near the floor,
+  where flat panels meeting on a curve leave hairline gaps.
 - **No baseplate.** Roblox's default Baseplate and SpawnLocation are deleted
   at startup and the dome floats at Y=500, so there is nothing underneath it.
   Set `WORLD.CLEAR_DEFAULT_BASEPLATE = false` to keep them. The baseplate is

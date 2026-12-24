@@ -20,9 +20,6 @@ local StatsService = require(script.Parent:WaitForChild("StatsService"))
 local TIME = Config.TIME
 local ARENA = Config.ARENA
 
--- How far above or below the arena floor still counts as "in the arena".
-local VERTICAL_TOLERANCE = 80
-
 local TimeService = {}
 
 local totals: { [Player]: number } = {}
@@ -45,8 +42,10 @@ local function multiplierAt(position: Vector3): number
 	return 1
 end
 
+-- Inside the dome, measured against the dome itself rather than a fixed
+-- tolerance, so this keeps working whatever ARENA.RADIUS is set to.
 local function inArena(position: Vector3): boolean
-	if math.abs(position.Y - ARENA.CENTER.Y) > VERTICAL_TOLERANCE then
+	if math.abs(position.Y - ARENA.CENTER.Y) > ARENA.RADIUS then
 		return false
 	end
 	return ArenaService.distanceFromCenter(position) <= ARENA.RADIUS
