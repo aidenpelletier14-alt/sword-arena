@@ -63,6 +63,25 @@ function TimeService.multiplierFor(player: Player): number
 	return ZoneService.multiplierAt(position)
 end
 
+-- Adds time outright. Used by owner commands; everything else earns it.
+function TimeService.grant(player: Player, amount: number)
+	if amount <= 0 then
+		return
+	end
+	local total = (totals[player] or 0) + amount
+	totals[player] = total
+	StatsService.setTime(player, total)
+	notify(player)
+end
+
+-- Sets a balance outright. Used by owner commands.
+function TimeService.setTotal(player: Player, amount: number)
+	local total = math.max(0, amount)
+	totals[player] = total
+	StatsService.setTime(player, total)
+	notify(player)
+end
+
 -- Deducts `amount` and returns true, or returns false and changes nothing.
 -- The caller must treat false as "the purchase did not happen".
 function TimeService.trySpend(player: Player, amount: number): boolean

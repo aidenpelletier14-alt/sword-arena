@@ -62,6 +62,7 @@ local requestSwing: RemoteEvent
 local requestSword: RemoteEvent
 local swingEffect: RemoteEvent
 local hitConfirm: RemoteEvent
+local hitSpark: RemoteEvent
 local playerState: RemoteEvent
 local notice: RemoteEvent
 local killFeed: RemoteEvent
@@ -496,6 +497,35 @@ local function buildSword(stats: SwordStats): Tool
 		light.Parent = core
 	end
 
+	-- Swing trail: a ribbon between the base and the tip of the blade. Off at
+	-- rest; each client switches it on for the strike of a swing, so it draws
+	-- the arc the blade cuts through the air.
+	local trailBase = Instance.new("Attachment")
+	trailBase.Name = "TrailBase"
+	trailBase.Position = Vector3.new(0, 0, bladeStart - 0.2)
+	trailBase.Parent = handle
+
+	local trailTip = Instance.new("Attachment")
+	trailTip.Name = "TrailTip"
+	trailTip.Position = Vector3.new(0, 0, bladeEnd - stats.tipLength * 0.7)
+	trailTip.Parent = handle
+
+	local trail = Instance.new("Trail")
+	trail.Name = "SwingTrail"
+	trail.Attachment0 = trailBase
+	trail.Attachment1 = trailTip
+	trail.Lifetime = 0.16
+	trail.MinLength = 0.05
+	trail.FaceCamera = false
+	trail.LightEmission = if stats.flames then 0.8 else 0.4
+	trail.Color = ColorSequence.new(stats.trailColor)
+	trail.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.15),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	trail.Enabled = false
+	trail.Parent = handle
+
 	local sounds: { [string]: string } = {
 		SlashSound = ASSETS.SOUND_SLASH,
 		LungeSound = ASSETS.SOUND_LUNGE,
@@ -812,6 +842,7 @@ local function onSwingRequested(player: Player, rawKind: unknown)
 		applyLifesteal(player, stats, damage)
 
 		hitConfirm:FireClient(player, target.character, kind)
+		hitSpark:FireAllClients(target.character, stats.id)
 	end
 end
 
@@ -1105,6 +1136,7 @@ function SwordService.init()
 	requestSword = Remotes.get("RequestSword")
 	swingEffect = Remotes.get("SwingEffect")
 	hitConfirm = Remotes.get("HitConfirm")
+	hitSpark = Remotes.get("HitSpark")
 	playerState = Remotes.get("PlayerState")
 	notice = Remotes.get("Notice")
 	killFeed = Remotes.get("KillFeed")

@@ -24,14 +24,22 @@ Solo works: there are no rounds and no minimum player count.
 - You spawn on the **plaza**, a red-and-cream checker square in the middle of
   the dome. It is a **safe zone**: nobody can hurt you, you cannot hurt anyone,
   and your time does not tick. Walk out through any of the four candy-cane
-  gates and PvP is on. The HUD says which you are in.
-- **Time** is your currency, shown at the top of the screen. You earn 1 for
-  every second you spend alive out on the snow.
-- **Time zones** appear at random spots on the snow: a glowing ring with a sign
-  over it counting down. Stand inside a **gold** ring for **2x** time, or a
-  **red** one — rarer — for **3x**. Up to two exist at once; each lasts a minute.
+  gates and PvP is on. The HUD says SAFE ZONE or PVP ON.
+- **Time** is your currency, shown in the gold panel at the top of the screen
+  and over your head. You earn 1 for every second you spend alive out on the
+  snow.
+- **Time zones** appear on the snow as glowing rings with a sign counting down.
+  Rolls happen every 15 seconds:
+  - **Gold — 2x.** 25% a roll, around the candy canes, up to two at once, a
+    minute each. A second gold zone always appears across the map from the
+    first.
+  - **Red — 3x.** 15% a roll, out among the pines, one at a time, 30 seconds.
 - Click to **slash**, double-click for a **heavy strike** — more damage, longer
-  cooldown, and it hits where you stand.
+  cooldown, and it hits where you stand. Every swing draws a trail through the
+  air; hits throw sparks and flash the target.
+- Everyone has a **name tag** with their time and display name. The two
+  **leaderboards** on the west side of the plaza rank the server by time and
+  by kills.
 - **Buy swords** at the pads along the back of the plaza (walk up and hold the
   prompt), or from the **SWORDS** tab on the right edge of the screen. Both go
   through the same server-side check. Purchases last for the session.
@@ -67,8 +75,11 @@ returns a table with `init` and/or `start`.
 | `server/Systems/SwordService` | Builds the swords and plaza pads, validates swings, hit detection, damage, effects, purchases, kill credit |
 | `server/Systems/TimeService` | Owns the time balance: earning, spending, and what a second is worth where you stand |
 | `server/Systems/ZoneService` | Spawns, counts down and clears the 2x and 3x time zones |
+| `server/Systems/AdminService` | Owner chat commands, and who counts as the owner |
+| `server/Systems/NametagService` | The time and name tag over every player |
+| `server/Systems/LeaderboardService` | The TOP TIME and TOP KILLS boards on the plaza |
 | `server/Systems/StatsService` | Session-only leaderstats (Kills, Time) |
-| `client/Controllers/SwordController` | Mouse input, swing animation and sound, hit feedback |
+| `client/Controllers/SwordController` | Mouse input, the swing animation and trail, hit sparks and camera kick |
 | `client/Controllers/HudController` | Time balance, zone status, sword shop, kill feed |
 
 Only `TimeService` can create or destroy time. `SwordService` asks it to spend
@@ -88,6 +99,37 @@ position on the server too; there is nothing to claim.
 Requests that break the rules are dropped silently rather than punished,
 because a laggy player and a cheater look identical from the server's side.
 
+## Owner commands
+
+Typed in chat by the owner — **Nickibadbae23**, set in `Config.ADMIN`.
+Anyone else who types one is told no.
+
+| Command | Does |
+| --- | --- |
+| `/help` | Lists the commands |
+| `/give_time <amount>` | Gives you time |
+| `/give_others_time <players> <amount>` | Gives other players time |
+| `/set_time <players> <amount>` | Sets a balance outright |
+| `/kick <player> [reason]` | Removes a player |
+| `/ban <player> [reason]` | Bans them for good |
+| `/timeout <player> <length> [reason]` | Bans them for a while: `30s`, `10m`, `2h`, `1d` |
+| `/unban <username>` | Lifts a ban or timeout |
+
+`<players>` is a name or display name (the start of one is enough if no one
+else matches), several separated by commas (`bob,charlie`), or `me`, `all`,
+`others`. Amounts take `k`, `m`, `b`, `t`: `500`, `2.5k`, `1m`.
+
+- **The owner is checked by UserId on the server.** The username is looked up
+  once at startup; until then, or if the lookup fails, the name itself is
+  matched. To give another account the same powers, add its UserId to
+  `OWNER_USER_IDS`. In Studio, commands only work if you are signed in as the
+  owner.
+- **Bans and timeouts use Roblox's own ban system** (`Players:BanAsync`), so
+  they hold across servers and rejoins. That system only works in a published
+  game. In Studio the commands fall back to a ban that lasts as long as the
+  server, and say so.
+- Nobody can kick, ban or time out the owner.
+
 ## Tuning it
 
 Nearly everything is in `src/shared/Config.luau`: every sword's damage,
@@ -106,21 +148,30 @@ anything, and needs no uploaded assets.
   the lights run along the wall.
 - **The arena** has a 175-stud radius (350 across), a solid 15-stud ice wall
   with string lights along the top, and a glass roof springing from it. The
-  glass is solid, so there is no way out over the top. About 1,240 anchored
+  glass is solid, so there is no way out over the top. About 1,250 anchored
   parts in total.
 - **The plaza** is an 80-stud checker square with a candy-stripe curb, a
   candy-cane gate on each side reading SAFE ZONE, a big decorated tree with
-  presents in one corner, and the sword pads along the back.
+  presents in one corner, the sword pads along the back and the leaderboards
+  on the west side.
 - **Pines** are stacked octagonal tiers — two square slabs per tier, one turned
-  45° — each with its own cap of snow. Roblox has no cone primitive.
+  45° — each with its own cap of snow. Roblox has no cone primitive. No two
+  faces share a plane, or they flicker against each other (z-fighting): the
+  turned slab is a touch shorter, and each snow cap is a different width from
+  the tier above it. Only the trunk is solid.
 - **Swords** share one builder in `SwordService` and differ only in their
   numbers in `Config` and their guard style (`Crescent`, `Twisted`, `Cross`).
   The blade is a core plate with a WedgePart on each edge for the taper, a
   diamond ridge down the middle, and two mirrored WedgeParts for the point.
   The `Handle` is an invisible core inside the grip. To use a real model,
   replace it all with a `MeshPart` named `Handle`.
-- **Sounds and animations** use the classic Roblox sword asset IDs in
-  `Config.ASSETS`. All optional — if one fails to load the game still plays.
+- **The swing** is animated in code by turning the right shoulder joint, not
+  by an uploaded animation — the classic sword animations are R6 assets and
+  play nothing on an R15 avatar. It works on both rigs. Your own swing is
+  drawn the moment you click, checked against the same cooldowns the server
+  uses; everyone else's is drawn when the server announces it.
+- **Sounds** use the classic Roblox sword asset IDs in `Config.ASSETS`. All
+  optional — if one fails to load the game still plays.
 
 Set `ARENA.GENERATE_PLACEHOLDER = false` to use your own map: a model named
 `Arena` with its own `SpawnLocation`.
@@ -161,10 +212,15 @@ lune run tools/smoke.luau smoke.rbxl boot
 - **server** starts from a workspace like a fresh *File → New → Baseplate*
   place and runs every system. It checks the default baseplate and spawn are
   gone, Terrain is untouched, the arena and pads exist, and the spawn pad is
-  solid and flush with the plaza. It spawns zones and checks that time is 0 on
-  the plaza, 1 on open snow and 3 in a red zone. It gives a stand-in player a
-  sword and measures which way each guard bends.
-- **client** builds the whole HUD and opens and closes the shop.
+  solid and flush with the plaza. It checks each zone kind appears in its band,
+  lasts its time and respects its cap; that two gold zones land at least 135°
+  apart, over 50 trials; and that time is 0 on the plaza, 1 on open snow and 3
+  in a red zone. It runs every owner command as the owner and as a stranger,
+  builds a name tag and the leaderboards, gives a stand-in player a sword and
+  checks its trail, measures which way each guard bends, and checks no pine
+  tier has two faces in the same plane.
+- **client** builds the whole HUD, opens and closes the shop, and starts the
+  sword controller.
 - **boot** runs the real `init.server.luau`, with broken leftover modules
   planted in the place, and checks they are cleaned up and nothing is
   reported as an error.

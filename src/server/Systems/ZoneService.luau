@@ -1,11 +1,17 @@
 --!strict
--- Time zones: glowing rings that appear at random spots on the floor for a
--- while. Stand inside one and the time you earn is multiplied -- gold for 2x,
--- red (rarer) for 3x. When the timer runs out the ring is gone.
+-- Time zones: glowing rings that appear on the snow for a while. Stand inside
+-- one and the time you earn is multiplied.
 --
--- The multiplier is worked out here, from the player's position, every time
--- TimeService asks. There is no remote and nothing for a client to claim: you
--- get the bonus because the server can see you standing in the ring.
+--   Gold  2x  around the candy canes  25% a roll, up to 2, 60s each
+--   Red   3x  out among the pines     15% a roll, 1 at a time, 30s
+--
+-- (The numbers live in Config.ZONES.) A second zone of the same kind is aimed
+-- at the far side of the arena from the first, so two gold zones are always
+-- across the map from each other -- otherwise where they land is random.
+--
+-- The multiplier is worked out here from the player's position whenever
+-- TimeService asks. There is no remote and nothing to claim: you get the bonus
+-- because the server can see you standing in the ring.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -37,6 +43,12 @@ for _, kind in ZONES.KINDS do
 	byId[kind.id] = kind
 end
 
+-- Where each kind turns up, for the announcement.
+local WHERE: { [string]: string } = {
+	Gold = "by the candy canes",
+	Red = "out among the trees",
+}
+
 --------------------------------------------------------------------------------
 -- Queries
 --------------------------------------------------------------------------------
@@ -46,15 +58,30 @@ function ZoneService.multiplierAt(position: Vector3): number
 	local best = 1
 	for _, zone in active do
 		local flat = Vector3.new(position.X - zone.center.X, 0, position.Z - zone.center.Z)
-		if flat.Magnitude <= ZONES.RADIUS and math.abs(position.Y - zone.center.Y) <= 12 then
+		if flat.Magnitude <= zone.kind.radius and math.abs(position.Y - zone.center.Y) <= 12 then
 			best = math.max(best, zone.kind.multiplier)
 		end
 	end
 	return best
 end
 
-function ZoneService.activeCount(): number
-	return #active
+function ZoneService.countOf(id: string): number
+	local count = 0
+	for _, zone in active do
+		if zone.kind.id == id then
+			count += 1
+		end
+	end
+	return count
+end
+
+-- Live zones, for the smoke test and anything else that wants to look.
+function ZoneService.list(): { { id: string, center: Vector3, expires: number } }
+	local out = {}
+	for _, zone in active do
+		table.insert(out, { id = zone.kind.id, center = zone.center, expires = zone.expires })
+	end
+	return out
 end
 
 --------------------------------------------------------------------------------
@@ -95,15 +122,17 @@ local function buildZone(kind: ZoneKind, center: Vector3): (Model, TextLabel)
 	local model = Instance.new("Model")
 	model.Name = `{kind.id}TimeZone`
 
-	local radius = ZONES.RADIUS
+	local radius = kind.radius
 	local floor = center + Vector3.new(0, 0.18, 0)
 
 	-- The ring: three arcs with small gaps, like a target marker, each arc a
-	-- run of short neon bars laid along the circle.
+	-- run of short neon bars laid along the circle. More bars on a bigger ring
+	-- keep it round.
 	local arcs = 3
-	local gap = math.rad(16)
-	local perArc = 10
+	local gap = math.rad(14)
+	local perArc = math.max(10, math.floor(radius * 1.4))
 	local arcSpan = (math.pi * 2) / arcs - gap
+	local band = 1.2 + radius * 0.06
 	for arc = 0, arcs - 1 do
 		local start = arc * (math.pi * 2) / arcs + gap / 2
 		for step = 0, perArc - 1 do
@@ -113,7 +142,7 @@ local function buildZone(kind: ZoneKind, center: Vector3): (Model, TextLabel)
 			local p1 = floor + Vector3.new(math.cos(a1) * radius, 0, math.sin(a1) * radius)
 			part(
 				"RingArc",
-				Vector3.new(1.1, 0.22, (p1 - p0).Magnitude + 0.08),
+				Vector3.new(band, 0.24, (p1 - p0).Magnitude + 0.1),
 				CFrame.lookAt((p0 + p1) / 2, p1),
 				kind.color,
 				model
@@ -138,7 +167,7 @@ local function buildZone(kind: ZoneKind, center: Vector3): (Model, TextLabel)
 	local light = Instance.new("PointLight")
 	light.Color = kind.color
 	light.Brightness = 3
-	light.Range = radius * 3
+	light.Range = math.min(60, radius * 3)
 	light.Parent = halo
 
 	-- Sparkles rising out of the zone.
@@ -152,13 +181,13 @@ local function buildZone(kind: ZoneKind, center: Vector3): (Model, TextLabel)
 	emitter.Transparency = 1
 
 	local sparkles = Instance.new("ParticleEmitter")
-	sparkles.Rate = 14
-	sparkles.Lifetime = NumberRange.new(1.2, 2.2)
-	sparkles.Speed = NumberRange.new(2, 4)
+	sparkles.Rate = 10 + radius * 1.5
+	sparkles.Lifetime = NumberRange.new(1.2, 2.4)
+	sparkles.Speed = NumberRange.new(2, 4.5)
 	sparkles.EmissionDirection = Enum.NormalId.Top
 	sparkles.SpreadAngle = Vector2.new(8, 8)
 	sparkles.Size = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.28),
+		NumberSequenceKeypoint.new(0, 0.32),
 		NumberSequenceKeypoint.new(1, 0),
 	})
 	sparkles.Transparency = NumberSequence.new({
@@ -173,7 +202,7 @@ local function buildZone(kind: ZoneKind, center: Vector3): (Model, TextLabel)
 	local anchor = part(
 		"SignAnchor",
 		Vector3.new(0.2, 0.2, 0.2),
-		CFrame.new(floor + Vector3.new(0, 7.5, 0)),
+		CFrame.new(floor + Vector3.new(0, 8 + radius * 0.2, 0)),
 		kind.color,
 		model
 	)
@@ -181,8 +210,8 @@ local function buildZone(kind: ZoneKind, center: Vector3): (Model, TextLabel)
 
 	local sign = Instance.new("BillboardGui")
 	sign.Name = "Sign"
-	sign.Size = UDim2.fromScale(16, 5.2)
-	sign.MaxDistance = 380
+	sign.Size = UDim2.fromScale(18, 5.8)
+	sign.MaxDistance = 420
 	sign.LightInfluence = 0
 	sign.Adornee = anchor
 	sign.Parent = anchor
@@ -231,42 +260,67 @@ local function buildZone(kind: ZoneKind, center: Vector3): (Model, TextLabel)
 end
 
 --------------------------------------------------------------------------------
--- Spawning and expiry
+-- Placement
 --------------------------------------------------------------------------------
 
-local function rollKind(): ZoneKind
-	local total = 0
-	for _, kind in ZONES.KINDS do
-		total += kind.weight
-	end
-
-	local pick = math.random() * total
-	for _, kind in ZONES.KINDS do
-		pick -= kind.weight
-		if pick <= 0 then
-			return kind
-		end
-	end
-	return ZONES.KINDS[1]
+local function angleBetween(a: number, b: number): number
+	local d = (a - b) % (math.pi * 2)
+	return math.min(d, math.pi * 2 - d)
 end
 
--- A spot on open snow that does not overlap another live zone.
-local function freeSpot(): Vector3?
-	for _ = 1, 25 do
-		local spot = ArenaService.randomOpenSpot(ZONES.RADIUS + 6)
-		local clear = true
+-- A spot in this kind's band that keeps clear of every live zone and, for
+-- zones of the same kind, at least `apart` radians round the arena from them.
+local function findSpot(kind: ZoneKind): Vector3?
+	local siblings: { number } = {}
+	for _, zone in active do
+		if zone.kind.id == kind.id then
+			table.insert(siblings, ArenaService.angleOf(zone.center))
+		end
+	end
+
+	-- With a sibling out there, aim at the opposite side of the arena and
+	-- allow only angles that keep `apart` from it. With none, anywhere.
+	local aim: number? = nil
+	local spread: number? = nil
+	if #siblings > 0 then
+		aim = siblings[1] + math.pi
+		spread = math.pi - kind.apart
+	end
+
+	for _ = 1, 30 do
+		local spot =
+			ArenaService.randomSpotInBand(kind.band[1], kind.band[2], kind.radius + 3, aim, spread)
+		if not spot then
+			continue
+		end
+
+		local ok = true
 		for _, zone in active do
-			if (spot - zone.center).Magnitude < ZONES.RADIUS * 2 + 6 then
-				clear = false
+			if (spot - zone.center).Magnitude < kind.radius + zone.kind.radius + 6 then
+				ok = false
+				break
+			end
+			if
+				zone.kind.id == kind.id
+				and angleBetween(ArenaService.angleOf(spot), ArenaService.angleOf(zone.center))
+					< kind.apart
+			then
+				ok = false
 				break
 			end
 		end
-		if clear then
+
+		if ok then
 			return spot
 		end
 	end
+
 	return nil
 end
+
+--------------------------------------------------------------------------------
+-- Spawning and expiry
+--------------------------------------------------------------------------------
 
 local function remove(zone: Zone)
 	local index = table.find(active, zone)
@@ -276,10 +330,15 @@ local function remove(zone: Zone)
 	zone.model:Destroy()
 end
 
--- Places a zone on the floor. `id` forces a kind; nil rolls the odds. Returns
--- the zone's model, or nil if the cap is reached or there is no room.
-function ZoneService.spawnZone(id: string?): Model?
-	if #active >= ZONES.MAX_ACTIVE then
+local function countdownText(zone: Zone, left: number): string
+	return `+{zone.kind.multiplier} TIME/s  ·  {left}s`
+end
+
+-- Places a zone of the given kind on the floor. Returns its model, or nil if
+-- that kind is at its cap or there is no room.
+function ZoneService.spawnZone(id: string): Model?
+	local kind = byId[id]
+	if not kind or ZoneService.countOf(id) >= kind.maxActive then
 		return nil
 	end
 
@@ -288,12 +347,7 @@ function ZoneService.spawnZone(id: string?): Model?
 		return nil
 	end
 
-	local kind = if id then byId[id] else rollKind()
-	if not kind then
-		return nil
-	end
-
-	local spot = freeSpot()
+	local spot = findSpot(kind)
 	if not spot then
 		return nil
 	end
@@ -303,14 +357,14 @@ function ZoneService.spawnZone(id: string?): Model?
 		kind = kind,
 		center = spot,
 		model = model,
-		expires = os.clock() + ZONES.LIFETIME,
+		expires = os.clock() + kind.lifetime,
 		countdown = countdown,
 	}
-	countdown.Text = `+{kind.multiplier} TIME/s  ·  {ZONES.LIFETIME}s`
+	countdown.Text = countdownText(zone, kind.lifetime)
 	model.Parent = folder
 	table.insert(active, zone)
 
-	notice:FireAllClients(`A {kind.title} zone appeared on the snow!`)
+	notice:FireAllClients(`A {kind.title} zone appeared {WHERE[kind.id] or "on the snow"}!`)
 	return model
 end
 
@@ -323,7 +377,16 @@ local function tick()
 		if left <= 0 then
 			remove(zone)
 		else
-			zone.countdown.Text = `+{zone.kind.multiplier} TIME/s  ·  {left}s`
+			zone.countdown.Text = countdownText(zone, left)
+		end
+	end
+end
+
+-- Each kind rolls on its own odds.
+local function roll()
+	for _, kind in ZONES.KINDS do
+		if ZoneService.countOf(kind.id) < kind.maxActive and math.random() < kind.chance then
+			ZoneService.spawnZone(kind.id)
 		end
 	end
 end
@@ -347,9 +410,7 @@ function ZoneService.start()
 				tick()
 				if sinceRoll >= ZONES.ROLL_INTERVAL then
 					sinceRoll = 0
-					if math.random() < ZONES.ROLL_CHANCE then
-						ZoneService.spawnZone(nil)
-					end
+					roll()
 				end
 				return nil
 			end)

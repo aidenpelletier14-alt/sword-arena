@@ -62,6 +62,9 @@ export type SwordStats = {
 	pommelColor: Color3,
 
 	glowColor: Color3?,
+	-- The streak the blade leaves through the air during a swing, and the
+	-- colour of the sparks when it connects.
+	trailColor: Color3,
 	-- Fire sword: flames and embers along the blade.
 	flames: boolean?,
 	-- Void sword: pale cracks breaking across the blade, and dark wisps.
@@ -77,8 +80,18 @@ export type ZoneKind = {
 	id: string,
 	title: string,
 	multiplier: number,
-	-- Relative odds once a roll succeeds.
-	weight: number,
+	-- Chance this kind appears on each roll.
+	chance: number,
+	maxActive: number,
+	-- Seconds a zone lasts.
+	lifetime: number,
+	-- Centre to ring, in studs.
+	radius: number,
+	-- Inner and outer limit of where it may appear, as fractions of the arena
+	-- radius.
+	band: { number },
+	-- Minimum angle between two zones of this kind, in radians.
+	apart: number,
 	color: Color3,
 	deepColor: Color3,
 }
@@ -122,6 +135,7 @@ return table.freeze({
 			pommelStyle = "Ball",
 			pommelColor = Color3.fromRGB(245, 190, 42),
 			glowColor = nil,
+			trailColor = Color3.fromRGB(236, 242, 255),
 		}),
 		-- Crimson all over, with a guard that twists one way up and one way
 		-- down.
@@ -154,6 +168,7 @@ return table.freeze({
 			pommelStyle = "Ball",
 			pommelColor = Color3.fromRGB(196, 30, 38),
 			glowColor = Color3.fromRGB(255, 84, 40),
+			trailColor = Color3.fromRGB(255, 120, 40),
 			flames = true,
 		}),
 		-- Black, broad and long, with pale cracks across the blade and a plain
@@ -186,6 +201,7 @@ return table.freeze({
 			pommelStyle = "Cap",
 			pommelColor = Color3.fromRGB(30, 30, 36),
 			glowColor = nil,
+			trailColor = Color3.fromRGB(150, 90, 255),
 			cracks = true,
 			crackColor = Color3.fromRGB(240, 242, 248),
 		}),
@@ -193,14 +209,13 @@ return table.freeze({
 
 	DEFAULT_SWORD = "Regular" :: SwordId,
 
-	-- Classic Roblox sword asset IDs. All optional: if one fails to load the
-	-- game still plays, just without that sound or pose.
+	-- Classic Roblox sword sounds. Optional: if one fails to load the game
+	-- still plays, just quieter. There are no animation assets -- the swing is
+	-- animated in code (SwordController), which works on R6 and R15 alike.
 	ASSETS = table.freeze({
 		SOUND_SLASH = "rbxassetid://12222216",
 		SOUND_LUNGE = "rbxassetid://12222208",
 		SOUND_UNSHEATH = "rbxassetid://12222225",
-		ANIM_SLASH = "rbxassetid://129967390",
-		ANIM_LUNGE = "rbxassetid://129967478",
 	}),
 
 	ARENA = table.freeze({
@@ -226,24 +241,27 @@ return table.freeze({
 		PER_SECOND = 1,
 	}),
 
-	-- Time zones: glowing rings that appear at random spots on the floor for
-	-- a while. Stand inside one to multiply the time you earn.
+	-- Time zones: glowing rings that appear on the snow for a while. Stand
+	-- inside one to multiply the time you earn. Each kind rolls on its own
+	-- every ROLL_INTERVAL seconds.
+	--
+	-- `band` is where a kind may appear, as fractions of the arena radius:
+	-- gold around the candy canes (0.6), red out among the pines (0.86).
+	-- Zones of the same kind keep at least `apart` radians between them, so a
+	-- second gold zone always turns up on the far side of the map.
 	ZONES = table.freeze({
-		-- Every ROLL_INTERVAL seconds, a ROLL_CHANCE of a new zone, up to
-		-- MAX_ACTIVE at once.
 		ROLL_INTERVAL = 15,
-		ROLL_CHANCE = 0.7,
-		MAX_ACTIVE = 2,
-		-- Seconds a zone lasts before it fades.
-		LIFETIME = 60,
-		-- Centre to ring, in studs.
-		RADIUS = 6,
 		KINDS = table.freeze({
 			table.freeze({
 				id = "Gold",
 				title = "2X TIME",
 				multiplier = 2,
-				weight = 3,
+				chance = 0.25,
+				maxActive = 2,
+				lifetime = 60,
+				radius = 13,
+				band = table.freeze({ 0.48, 0.72 }),
+				apart = math.rad(135),
 				color = Color3.fromRGB(255, 206, 46),
 				deepColor = Color3.fromRGB(255, 140, 20),
 			}),
@@ -251,11 +269,26 @@ return table.freeze({
 				id = "Red",
 				title = "3X TIME",
 				multiplier = 3,
-				weight = 1,
+				chance = 0.15,
+				maxActive = 1,
+				lifetime = 30,
+				radius = 12,
+				band = table.freeze({ 0.8, 0.9 }),
+				apart = math.rad(135),
 				color = Color3.fromRGB(255, 64, 78),
 				deepColor = Color3.fromRGB(196, 18, 44),
 			}),
 		}) :: { ZoneKind },
+	}),
+
+	-- Owner commands. Checked by UserId on the server: the username is looked
+	-- up once at startup. Add more UserIds to OWNER_USER_IDS to give another
+	-- account the same powers.
+	ADMIN = table.freeze({
+		OWNER_USERNAME = "Nickibadbae23",
+		OWNER_USER_IDS = table.freeze({}) :: { number },
+		-- Largest amount a single command can give or set.
+		MAX_AMOUNT = 1e12,
 	}),
 
 	WORLD = table.freeze({

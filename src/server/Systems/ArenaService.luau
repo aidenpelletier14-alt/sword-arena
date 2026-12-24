@@ -238,40 +238,66 @@ end
 -- A low-poly pine. Roblox has no cone, so each tier is two square slabs, one
 -- turned 45 degrees, which makes an octagon -- the faceted look Roblox
 -- Christmas maps use. Each tier carries its own cap of snow.
+-- Where each pine stands and how wide it is, so zones can keep clear of them.
+local pines: { { position: Vector3, radius: number } } = {}
+
+-- A low-poly pine. Roblox has no cone, so each tier is two square slabs, one
+-- turned 45 degrees, which makes an octagon -- the faceted look Roblox
+-- Christmas maps use. Each tier carries its own cap of snow.
+--
+-- No two faces may share a plane, or they flicker against each other
+-- (z-fighting): the turned slab is a little shorter than the square one, and
+-- each snow cap is a different width from the tier that sits on it. Only the
+-- trunk is solid, so nobody snags on the branches.
 local function buildPine(base: Vector3, scale: number, ornaments: boolean, folder: Instance)
 	local trunkHeight = 4 * scale
 	makePart(
 		"PineTrunk",
-		Vector3.new(1.4, trunkHeight, 1.4) * Vector3.new(scale, 1, scale),
+		Vector3.new(1.4 * scale, trunkHeight, 1.4 * scale),
 		CFrame.new(base + Vector3.new(0, trunkHeight / 2, 0)),
 		BARK,
 		Enum.Material.Wood,
 		folder
 	)
 
-	local tiers = { { 10, 3.2 }, { 7.8, 3 }, { 5.6, 2.8 }, { 3.4, 2.6 } }
+	local tiers = { { 10, 3.2 }, { 7.6, 3 }, { 5.4, 2.8 }, { 3.2, 2.6 } }
 	local y = trunkHeight * 0.75
 
 	for index, tier in tiers do
 		local width, height = tier[1] * scale, tier[2] * scale
 		local center = base + Vector3.new(0, y + height / 2, 0)
 
-		for turn = 0, 1 do
-			makePart(
-				`PineTier{index}`,
-				Vector3.new(width, height, width),
-				CFrame.new(center) * CFrame.Angles(0, turn * math.rad(45), 0),
-				if turn == 0 then PINE else PINE_LIGHT,
-				Enum.Material.SmoothPlastic,
-				folder
-			)
-		end
+		local square = makePart(
+			`PineTier{index}`,
+			Vector3.new(width, height, width),
+			CFrame.new(center),
+			PINE,
+			Enum.Material.SmoothPlastic,
+			folder
+		)
+		square.CanCollide = false
 
+		local turned = makePart(
+			`PineTier{index}Turned`,
+			Vector3.new(width * 0.98, height * 0.92, width * 0.98),
+			CFrame.new(center) * CFrame.Angles(0, math.rad(45), 0),
+			PINE_LIGHT,
+			Enum.Material.SmoothPlastic,
+			folder
+		)
+		turned.CanCollide = false
+
+		-- Two caps, different widths and thicknesses, neither matching the
+		-- next tier up.
 		for turn = 0, 1 do
 			local snow = makePart(
 				`PineSnow{index}`,
-				Vector3.new(width * 0.78, 0.45 * scale, width * 0.78),
-				CFrame.new(center + Vector3.new(0, height / 2 + 0.2 * scale, 0))
+				Vector3.new(
+					width * (0.88 - turn * 0.05),
+					(0.46 - turn * 0.06) * scale,
+					width * (0.88 - turn * 0.05)
+				),
+				CFrame.new(center + Vector3.new(0, height / 2 + (0.2 - turn * 0.04) * scale, 0))
 					* CFrame.Angles(0, turn * math.rad(45), 0),
 				SNOW,
 				Enum.Material.Snow,
@@ -285,9 +311,9 @@ local function buildPine(base: Vector3, scale: number, ornaments: boolean, folde
 				local angle = corner / 4 * math.pi * 2 + index * 0.6
 				local spot = center
 					+ Vector3.new(
-						math.cos(angle) * width * 0.52,
+						math.cos(angle) * width * 0.56,
 						-height * 0.3,
-						math.sin(angle) * width * 0.52
+						math.sin(angle) * width * 0.56
 					)
 				local bauble = makeBall(
 					"Bauble",
@@ -310,7 +336,7 @@ local function buildPine(base: Vector3, scale: number, ornaments: boolean, folde
 	for _, tilt in { 45, -45 } do
 		local ray = makePart(
 			"StarRay",
-			Vector3.new(0.35, 2.4, 0.35) * scale,
+			Vector3.new(0.35 * scale, 2.4 * scale, 0.3 * scale),
 			CFrame.new(top) * CFrame.Angles(0, 0, math.rad(tilt)),
 			GOLD,
 			Enum.Material.Neon,
@@ -326,6 +352,8 @@ local function buildPine(base: Vector3, scale: number, ornaments: boolean, folde
 	shine.Brightness = 2
 	shine.Range = 18 * scale
 	shine.Parent = heart
+
+	table.insert(pines, { position = base, radius = 5 * scale })
 end
 
 local function buildPresent(
@@ -470,22 +498,14 @@ local function buildGate(center: Vector3, facing: number, folder: Instance)
 
 		local title = Instance.new("TextLabel")
 		title.BackgroundTransparency = 1
-		title.Size = UDim2.fromScale(1, 0.66)
+		title.AnchorPoint = Vector2.new(0.5, 0.5)
+		title.Position = UDim2.fromScale(0.5, 0.5)
+		title.Size = UDim2.fromScale(0.92, 0.8)
 		title.Font = Enum.Font.FredokaOne
 		title.TextScaled = true
 		title.TextColor3 = Color3.fromRGB(40, 140, 72)
 		title.Text = "SAFE ZONE"
 		title.Parent = surface
-
-		local note = Instance.new("TextLabel")
-		note.BackgroundTransparency = 1
-		note.Position = UDim2.fromScale(0, 0.64)
-		note.Size = UDim2.fromScale(1, 0.32)
-		note.Font = Enum.Font.GothamBold
-		note.TextScaled = true
-		note.TextColor3 = DEEP_RED
-		note.Text = "NO PVP  ·  TIME PAUSED"
-		note.Parent = surface
 	end
 end
 
@@ -883,6 +903,65 @@ function ArenaService.randomOpenSpot(margin: number): Vector3
 	end
 	-- Practically unreachable with a plaza this size relative to the floor.
 	return floorAt(PLAZA_HALF + margin + 10, 0)
+end
+
+-- A random spot in a ring of the arena, `minFraction` to `maxFraction` of the
+-- way from the centre to the wall, at least `clearance` from the plaza and
+-- from any pine. `angle`, if given, says which way round the arena to aim,
+-- within `spread` radians either side. Returns nil if nowhere fits.
+function ArenaService.randomSpotInBand(
+	minFraction: number,
+	maxFraction: number,
+	clearance: number,
+	angle: number?,
+	spread: number?
+): Vector3?
+	local inner = ARENA.RADIUS * minFraction
+	local outer = math.min(ARENA.RADIUS * maxFraction, ARENA.RADIUS - clearance)
+
+	for _ = 1, 60 do
+		-- Uniform by area within the ring.
+		local radius = math.sqrt(math.random() * (outer * outer - inner * inner) + inner * inner)
+		local heading = if angle
+			then angle + (math.random() * 2 - 1) * (spread or math.pi)
+			else math.random() * math.pi * 2
+		local x, z = math.cos(heading) * radius, math.sin(heading) * radius
+
+		local clearOfPlaza = math.abs(x) > PLAZA_HALF + clearance
+			or math.abs(z) > PLAZA_HALF + clearance
+		local clearOfPines = true
+		if clearOfPlaza then
+			local spot = floorAt(x, z)
+			for _, pine in pines do
+				local flat = Vector3.new(spot.X - pine.position.X, 0, spot.Z - pine.position.Z)
+				if flat.Magnitude < pine.radius + clearance then
+					clearOfPines = false
+					break
+				end
+			end
+			if clearOfPines then
+				return spot
+			end
+		end
+	end
+
+	return nil
+end
+
+-- Angle of a floor position around the arena centre, in radians.
+function ArenaService.angleOf(position: Vector3): number
+	return math.atan2(position.Z - CENTER.Z, position.X - CENTER.X)
+end
+
+-- Two boards on the west side of the plaza, facing the spawn, either side of
+-- the gate.
+function ArenaService.leaderboardCFrames(): { CFrame }
+	local spots: { CFrame } = {}
+	for _, z in { -16, 16 } do
+		local position = Vector3.new(CENTER.X - PLAZA_HALF + 8, PLAZA_TOP, CENTER.Z + z)
+		table.insert(spots, CFrame.lookAt(position, position + Vector3.new(1, 0, 0)))
+	end
+	return spots
 end
 
 -- Where a life should begin: on the pad, standing. The root part sits about 3

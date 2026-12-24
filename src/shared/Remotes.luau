@@ -24,6 +24,8 @@ local EVENTS: { [string]: boolean } = {
 	SwingEffect = true,
 	-- server -> one client: your swing connected, shake the screen.
 	HitConfirm = true,
+	-- server -> clients: a hit landed on this character; draw the sparks.
+	HitSpark = true,
 	-- server -> one client: time, multiplier, alive timer, owned swords.
 	PlayerState = true,
 	-- server -> one client: a short message to show, e.g. "Need 500 time".

@@ -398,54 +398,116 @@ end
 -- Top readout
 --------------------------------------------------------------------------------
 
-local function buildTop(gui: ScreenGui)
-	-- Just the balance. Time is what you spend on swords, so it is the one
-	-- number that needs to be big.
-	local holder = block("Readout", gui, INK.panel)
-	holder.AnchorPoint = Vector2.new(0.5, 0)
-	holder.Position = UDim2.fromScale(0.5, 0.025)
-	holder.Size = UDim2.fromScale(0.2, 0.085)
-	holder.BackgroundTransparency = 0.15
-	corner(holder, 12)
+local timeScale: UIScale
+local shownTime = -1
 
-	local edge = Instance.new("UIStroke")
-	edge.Color = INK.panelEdge
-	edge.Thickness = 1.5
-	edge.Transparency = 0.35
-	edge.Parent = holder
+local function withCommas(value: number): string
+	local formatted = tostring(math.floor(value))
+	while true do
+		local next, count = string.gsub(formatted, "^(-?%d+)(%d%d%d)", "%1,%2")
+		formatted = next
+		if count == 0 then
+			break
+		end
+	end
+	return formatted
+end
+
+local function outline(label: TextLabel, color: Color3, thickness: number)
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = color
+	stroke.Thickness = thickness
+	stroke.Parent = label
+end
+
+local function buildTop(gui: ScreenGui)
+	-- The balance, as a pill: a gold hourglass badge on the left, the number in
+	-- big gold figures on the right. Time is what you spend on swords, so it is
+	-- the one number that needs to be big.
+	local holder = block("TimePanel", gui, Color3.fromRGB(18, 22, 36))
+	holder.AnchorPoint = Vector2.new(0.5, 0)
+	holder.Position = UDim2.fromScale(0.5, 0.022)
+	holder.Size = UDim2.fromScale(0.21, 0.082)
+	holder.BackgroundTransparency = 0.08
+	corner(holder, 40)
+
+	local ring = Instance.new("UIStroke")
+	ring.Color = INK.gold
+	ring.Thickness = 2
+	ring.Transparency = 0.15
+	ring.Parent = holder
+
+	timeScale = Instance.new("UIScale")
+	timeScale.Parent = holder
+
+	local badge = block("Badge", holder, INK.gold)
+	badge.AnchorPoint = Vector2.new(0, 0.5)
+	badge.Position = UDim2.new(0, 6, 0.5, 0)
+	badge.Size = UDim2.new(0.8, 0, 0.8, 0)
+	badge.SizeConstraint = Enum.SizeConstraint.RelativeYY
+	corner(badge, 100)
+
+	local badgeGradient = Instance.new("UIGradient")
+	badgeGradient.Color =
+		ColorSequence.new(Color3.fromRGB(255, 226, 120), Color3.fromRGB(240, 150, 30))
+	badgeGradient.Rotation = 90
+	badgeGradient.Parent = badge
+
+	local hourglass = label("Hourglass", badge)
+	hourglass.AnchorPoint = Vector2.new(0.5, 0.5)
+	hourglass.Position = UDim2.fromScale(0.5, 0.5)
+	hourglass.Size = UDim2.fromScale(0.7, 0.7)
+	hourglass.Text = "⏳"
 
 	local caption = label("Caption", holder)
-	caption.Position = UDim2.fromScale(0, 0.1)
-	caption.Size = UDim2.fromScale(1, 0.28)
-	caption.Font = Enum.Font.Gotham
+	caption.AnchorPoint = Vector2.new(0, 0)
+	caption.Position = UDim2.fromScale(0.3, 0.1)
+	caption.Size = UDim2.fromScale(0.4, 0.28)
+	caption.TextXAlignment = Enum.TextXAlignment.Left
+	caption.Font = Enum.Font.GothamBold
 	caption.TextColor3 = INK.dim
 	caption.Text = "TIME"
 
 	timeLabel = label("Time", holder)
-	timeLabel.Position = UDim2.fromScale(0, 0.38)
-	timeLabel.Size = UDim2.fromScale(1, 0.54)
-	timeLabel.TextColor3 = INK.gold
+	timeLabel.Position = UDim2.fromScale(0.3, 0.34)
+	timeLabel.Size = UDim2.fromScale(0.52, 0.58)
+	timeLabel.TextXAlignment = Enum.TextXAlignment.Left
+	timeLabel.Font = Enum.Font.FredokaOne
+	timeLabel.TextColor3 = Color3.new(1, 1, 1)
 	timeLabel.Text = "0"
+	outline(timeLabel, Color3.fromRGB(40, 24, 10), 2)
+
+	local numberGradient = Instance.new("UIGradient")
+	numberGradient.Color =
+		ColorSequence.new(Color3.fromRGB(255, 236, 150), Color3.fromRGB(255, 170, 40))
+	numberGradient.Rotation = 90
+	numberGradient.Parent = timeLabel
+
+	-- 2X / 3X, lit while you stand in a zone.
+	multiplierLabel = label("Multiplier", holder)
+	multiplierLabel.AnchorPoint = Vector2.new(1, 0.5)
+	multiplierLabel.Position = UDim2.new(1, -10, 0.5, 0)
+	multiplierLabel.Size = UDim2.fromScale(0.16, 0.5)
+	multiplierLabel.Font = Enum.Font.FredokaOne
+	multiplierLabel.Visible = false
+	outline(multiplierLabel, Color3.fromRGB(40, 24, 10), 1.5)
 
 	zoneLabel = label("Zone", gui)
 	zoneLabel.AnchorPoint = Vector2.new(0.5, 0)
-	zoneLabel.Position = UDim2.fromScale(0.5, 0.118)
-	zoneLabel.Size = UDim2.fromScale(0.26, 0.036)
+	zoneLabel.Position = UDim2.fromScale(0.5, 0.112)
+	zoneLabel.Size = UDim2.fromScale(0.16, 0.034)
+	zoneLabel.Font = Enum.Font.FredokaOne
+	zoneLabel.TextXAlignment = Enum.TextXAlignment.Center
 	zoneLabel.Text = "SAFE ZONE"
-
-	multiplierLabel = label("Multiplier", gui)
-	multiplierLabel.AnchorPoint = Vector2.new(0.5, 0)
-	multiplierLabel.Position = UDim2.fromScale(0.5, 0.161)
-	multiplierLabel.Size = UDim2.fromScale(0.12, 0.035)
-	multiplierLabel.TextColor3 = Color3.fromRGB(255, 180, 90)
-	multiplierLabel.Visible = false
+	outline(zoneLabel, Color3.fromRGB(10, 20, 14), 1.5)
 
 	noticeLabel = label("Notice", gui)
 	noticeLabel.AnchorPoint = Vector2.new(0.5, 0)
-	noticeLabel.Position = UDim2.fromScale(0.5, 0.207)
-	noticeLabel.Size = UDim2.fromScale(0.4, 0.04)
+	noticeLabel.Position = UDim2.fromScale(0.5, 0.155)
+	noticeLabel.Size = UDim2.fromScale(0.42, 0.036)
 	noticeLabel.TextColor3 = INK.gold
 	noticeLabel.Visible = false
+	outline(noticeLabel, Color3.fromRGB(30, 20, 10), 1.5)
 end
 
 --------------------------------------------------------------------------------
@@ -516,22 +578,36 @@ end
 --------------------------------------------------------------------------------
 
 local function onPlayerState(snapshot: Types.PlayerSnapshot)
-	timeLabel.Text = formatTime(snapshot.time)
+	timeLabel.Text = withCommas(snapshot.time)
+
+	-- A small pulse each time the balance goes up.
+	if shownTime >= 0 and snapshot.time > shownTime then
+		timeScale.Scale = 1.07
+		TweenService:Create(
+			timeScale,
+			TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+			{ Scale = 1 }
+		):Play()
+	end
+	shownTime = snapshot.time
 
 	if not snapshot.alive then
 		zoneLabel.Visible = false
 	elseif snapshot.safe then
 		zoneLabel.Visible = true
-		zoneLabel.Text = "SAFE ZONE · TIME PAUSED"
+		zoneLabel.Text = "SAFE ZONE"
 		zoneLabel.TextColor3 = INK.good
 	else
 		zoneLabel.Visible = true
-		zoneLabel.Text = "PVP ENABLED"
+		zoneLabel.Text = "PVP ON"
 		zoneLabel.TextColor3 = INK.bad
 	end
 
 	if snapshot.multiplier > 1 and snapshot.alive and not snapshot.safe then
-		multiplierLabel.Text = `{snapshot.multiplier}X TIME ZONE`
+		multiplierLabel.Text = `{snapshot.multiplier}X`
+		multiplierLabel.TextColor3 = if snapshot.multiplier >= 3
+			then Color3.fromRGB(255, 90, 100)
+			else INK.gold
 		multiplierLabel.Visible = true
 	else
 		multiplierLabel.Visible = false

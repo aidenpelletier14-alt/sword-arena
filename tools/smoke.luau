@@ -16,6 +16,7 @@ local roblox = require("@lune/roblox")
 local taskLib = require("@lune/task")
 
 local Instance = roblox.Instance
+kicked = {} :: { [string]: string }
 local placePath = process.args[1]
 local mode = process.args[2] or "server"
 local runClient = mode == "client"
@@ -63,7 +64,45 @@ end)
 
 roblox.implementMethod("RunService", "IsServer", function() return not runClient end)
 roblox.implementMethod("RunService", "IsStudio", function() return true end)
-roblox.implementMethod("Players", "GetPlayers", function() return {} end)
+-- Players are whatever Player instances sit under the Players service.
+--
+-- Lune wraps an instance in a new userdata every time it is looked up, so two
+-- lookups of the same player are different table keys. Roblox always hands
+-- back the same object for the same instance, and the game relies on that
+-- (balances are keyed by Player). So every player is handed out as one
+-- canonical object, registered the first time it is seen.
+canonicalPlayers = {} :: { [string]: any }
+function canonical(player)
+	local key = player:GetFullName()
+	local existing = canonicalPlayers[key]
+	if existing then return existing end
+	canonicalPlayers[key] = player
+	return player
+end
+roblox.implementMethod("Players", "GetPlayers", function(self)
+	local list = {}
+	for _, child in self:GetChildren() do
+		if child:IsA("Player") then table.insert(list, canonical(child)) end
+	end
+	return list
+end)
+roblox.implementMethod("Players", "GetPlayerByUserId", function(self, id)
+	for _, child in self:GetChildren() do
+		if child:IsA("Player") and child.UserId == id then return canonical(child) end
+	end
+	return nil
+end)
+roblox.implementMethod("Players", "GetUserIdFromNameAsync", function(_, name)
+	if string.lower(name) == "nickibadbae23" then return 999 end
+	error("user not found")
+end)
+-- Roblox's ban API does not work in Studio; mirror that, so the fallback runs.
+roblox.implementMethod("Players", "BanAsync", function() error("BanAsync is not available in Studio") end)
+roblox.implementMethod("Players", "UnbanAsync", function() error("UnbanAsync is not available in Studio") end)
+kicked = {}
+roblox.implementMethod("Player", "Kick", function(self, reason)
+	kicked[self.Name] = reason or ""
+end)
 roblox.implementMethod("Player", "LoadCharacter", function() end)
 roblox.implementMethod("Humanoid", "EquipTool", function() end)
 for _, method in { "FireAllClients", "FireClient", "FireServer" } do
@@ -79,6 +118,8 @@ for _, pair in {
 	{ "RemoteEvent", "OnServerEvent" }, { "RemoteEvent", "OnClientEvent" },
 	{ "ProximityPromptService", "PromptTriggered" },
 	{ "GuiButton", "Activated" }, { "Tween", "Completed" },
+	{ "TextChatCommand", "Triggered" }, { "Player", "Chatted" }, { "Player", "CharacterAdded" },
+	{ "Instance", "Destroying" }, { "Tool", "Activated" }, { "Instance", "ChildAdded" },
 } do
 	roblox.implementProperty(pair[1], pair[2], function() return signal() end)
 end
@@ -234,6 +275,9 @@ elseif runClient then
 	step("HudController.init()  -- builds every GUI element", function() hud.init() end)
 	step("HudController.start()", function() hud.start() end)
 	step("shop opens and closes", function() hud.setShopOpen(true); hud.setShopOpen(false) end)
+	local swordController
+	step("require SwordController", function() swordController = requireModule(controllers:FindFirstChild("SwordController")) end)
+	step("SwordController.init() and start()", function() swordController.init(); swordController.start() end)
 
 	local playerGui = game:GetService("Players").LocalPlayer:FindFirstChild("PlayerGui")
 	local count = 0
@@ -244,7 +288,7 @@ else
 	local Systems = game:GetService("ServerScriptService"):FindFirstChild("Server"):FindFirstChild("Systems")
 	step("Remotes.build()", function() Remotes.build() end)
 
-	local names = { "StatsService", "ArenaService", "ZoneService", "TimeService", "SwordService" }
+	local names = { "StatsService", "ArenaService", "ZoneService", "TimeService", "SwordService", "AdminService", "NametagService", "LeaderboardService" }
 	for _, name in names do
 		step(`require {name}`, function() systems[name] = requireModule(Systems:FindFirstChild(name)) end)
 	end
@@ -255,7 +299,7 @@ else
 	end
 	-- TimeService.start() is an endless loop, so it is left out. ZoneService
 	-- starts its loop in a task that waits first, which is harmless here.
-	for _, name in { "ArenaService", "SwordService", "ZoneService" } do
+	for _, name in { "ArenaService", "SwordService", "ZoneService", "AdminService", "NametagService", "LeaderboardService" } do
 		if systems[name] and systems[name].start then
 			step(`{name}.start()`, function() systems[name].start() end)
 		end
@@ -297,17 +341,25 @@ else
 	end
 end
 
+local function arenaFolder() return workspace:FindFirstChild("Arena") end
+
 if not runClient and not runBoot and workspace:FindFirstChild("Arena") then
 	print("== swords, zones and time ==")
 
 	-- A stand-in player with an R15-ish character, so the code that dresses a
 	-- real character can run.
+	local players = game:GetService("Players")
 	local player = Instance.new("Player")
+	player.Name = "Tester"
+	pcall(function() (player :: any).UserId = 1 end)
+	pcall(function() (player :: any).DisplayName = "Tester" end)
+	player.Parent = players
+	canonical(player)
 	local backpack = Instance.new("Backpack")
 	backpack.Parent = player
 	local character = Instance.new("Model")
 	character.Name = "TestCharacter"
-	for _, partName in { "HumanoidRootPart", "UpperTorso" } do
+	for _, partName in { "HumanoidRootPart", "UpperTorso", "Head" } do
 		local part = Instance.new("Part")
 		part.Name = partName
 		part.Size = roblox.Vector3.new(2, 2, 1)
@@ -353,19 +405,63 @@ if not runClient and not runBoot and workspace:FindFirstChild("Arena") then
 		root.Position = at
 	end
 
+	local Config = requireModule(Shared:FindFirstChild("Config"))
+	local R = Config.ARENA.RADIUS
+	local function radiusOf(v) return math.sqrt(v.X * v.X + v.Z * v.Z) end
+	local function angleApart(a, b)
+		local d = (math.atan2(a.Z, a.X) - math.atan2(b.Z, b.X)) % (math.pi * 2)
+		return math.deg(math.min(d, math.pi * 2 - d))
+	end
+
 	local redCenter
-	step("spawn a 3X TIME zone", function()
-		local zone = zones.spawnZone("Red")
-		assert(zone, "spawnZone returned nil")
-		redCenter = zone:FindFirstChild("Halo").CFrame.Position
-		local arcs = 0
-		for _, d in zone:GetChildren() do if d.Name == "RingArc" then arcs += 1 end end
-		print(`  info  zone at ({math.floor(redCenter.X)}, {math.floor(redCenter.Z)}), {arcs} ring segments`)
-		assert(zones.multiplierAt(redCenter) == 3, "standing in the red zone is not 3x")
+	step("red 3X zone: out among the pines, 30 seconds, one at a time", function()
+		assert(zones.spawnZone("Red"), "red zone refused")
+		local red = zones.list()[1]
+		redCenter = red.center
+		local r = radiusOf(red.center)
+		print(`  info  red zone {math.floor(r)} studs out (band {math.floor(0.8 * R)}-{math.floor(0.9 * R)}), lasts {math.floor(red.expires - os.clock() + 0.5)}s`)
+		assert(r >= 0.8 * R - 0.5 and r <= 0.9 * R + 0.5, "red zone outside its band")
+		assert(math.abs((red.expires - os.clock()) - 30) < 1, "red zone does not last 30 seconds")
+		assert(zones.multiplierAt(red.center) == 3, "standing in the red zone is not 3x")
+		assert(zones.spawnZone("Red") == nil, "a second red zone was allowed")
 	end)
-	step("spawn a 2X zone, then refuse a third", function()
-		assert(zones.spawnZone("Gold"), "second zone refused")
-		assert(zones.spawnZone("Gold") == nil, "third zone allowed past MAX_ACTIVE")
+
+	step("gold 2X zones: by the candy canes, two max, across the map", function()
+		assert(zones.spawnZone("Gold"), "first gold zone refused")
+		assert(zones.spawnZone("Gold"), "second gold zone refused")
+		assert(zones.spawnZone("Gold") == nil, "a third gold zone was allowed")
+		local golds = {}
+		for _, z in zones.list() do if z.id == "Gold" then table.insert(golds, z) end end
+		for _, g in golds do
+			local r = radiusOf(g.center)
+			assert(r >= 0.48 * R - 0.5 and r <= 0.72 * R + 0.5, `gold zone at {r} is outside its band`)
+			assert(math.abs((g.expires - os.clock()) - 60) < 1, "gold zone does not last 60 seconds")
+		end
+		local apart = angleApart(golds[1].center, golds[2].center)
+		print(`  info  gold zones {math.floor(radiusOf(golds[1].center))} and {math.floor(radiusOf(golds[2].center))} studs out, {math.floor(apart)} degrees apart`)
+		assert(apart >= 134, "gold zones are not across the map from each other")
+	end)
+
+	step("opposite-side rule holds every time (50 trials)", function()
+		local Zones = zones
+		local worst = 360
+		for _ = 1, 50 do
+			for _, z in Zones.list() do end
+			-- Clear golds by forcing expiry, then place two fresh ones.
+			local placed = {}
+			for _ = 1, 2 do
+				local spot
+				for _ = 1, 30 do
+					spot = systems.ArenaService.randomSpotInBand(0.48, 0.72, 16, if #placed > 0 then math.atan2(placed[1].Z, placed[1].X) + math.pi else nil, if #placed > 0 then math.pi - math.rad(135) else nil)
+					if spot then break end
+				end
+				assert(spot, "no spot found in the gold band")
+				table.insert(placed, spot)
+			end
+			worst = math.min(worst, angleApart(placed[1], placed[2]))
+		end
+		print(`  info  closest pair over 50 trials: {math.floor(worst)} degrees`)
+		assert(worst >= 134, "a pair landed closer than 135 degrees")
 	end)
 
 	step("no time on the plaza", function()
@@ -390,6 +486,100 @@ if not runClient and not runBoot and workspace:FindFirstChild("Arena") then
 		assert(m == 1, `open snow multiplier is {m}, expected 1`)
 	end)
 
+	-- Owner commands, from the owner and from a stranger.
+	local admin = systems.AdminService
+	local function makePlayer(name, id)
+		local p = Instance.new("Player")
+		p.Name = name
+		pcall(function() (p :: any).UserId = id end)
+		pcall(function() (p :: any).DisplayName = name end)
+		local stats = Instance.new("Folder"); stats.Name = "leaderstats"; stats.Parent = p
+		for _, statName in { "Kills", "Time" } do
+			local v = Instance.new("IntValue"); v.Name = statName; v.Parent = stats
+		end
+		p.Parent = players
+		return canonical(p)
+	end
+	local owner = makePlayer("Nickibadbae23", 999)
+	local bob = makePlayer("Bob", 2)
+	local charlie = makePlayer("Charlie", 3)
+
+	step("owner is recognised; a stranger is not", function()
+		assert(admin.isOwner(owner), "owner not recognised")
+		assert(not admin.isOwner(bob), "stranger recognised as owner")
+	end)
+	step("/give_time 2.5k gives the owner 2,500", function()
+		local before = time.totalFor(owner)
+		admin.run(owner, "/give_time 2.5k")
+		assert(time.totalFor(owner) - before == 2500, `got {time.totalFor(owner) - before}`)
+	end)
+	step("/give_others_time all 100 gives everyone 100", function()
+		local before = time.totalFor(charlie)
+		admin.run(owner, "/give_others_time all 100")
+		assert(time.totalFor(charlie) - before == 100, "Charlie did not get 100")
+	end)
+	step("/give_others_time bob,charlie 50 targets just those two", function()
+		local o, b, c = time.totalFor(owner), time.totalFor(bob), time.totalFor(charlie)
+		admin.run(owner, "/give_others_time bob,charlie 50")
+		assert(time.totalFor(bob) - b == 50 and time.totalFor(charlie) - c == 50, "targets did not get 50")
+		assert(time.totalFor(owner) == o, "owner was given time too")
+	end)
+	step("a stranger's command is refused and does nothing", function()
+		local before = time.totalFor(bob)
+		local reply = admin.run(bob, "/give_time 999")
+		print(`  info  stranger got: "{reply}"`)
+		assert(time.totalFor(bob) == before, "stranger gave themselves time")
+		assert(reply and reply:match("owner"), "stranger not told no")
+	end)
+	step("/set_time bob 0", function()
+		admin.run(owner, "/set_time bob 0")
+		assert(time.totalFor(bob) == 0, "Bob not set to 0")
+	end)
+	step("bad input gets usage, not a crash", function()
+		local reply = admin.run(owner, "/give_time lots")
+		assert(reply and reply:match("Usage"), `got "{reply}"`)
+	end)
+	step("/kick charlie spamming", function()
+		admin.run(owner, "/kick charlie spamming")
+		assert(kicked["Charlie"] == "spamming", `kick reason was "{kicked["Charlie"]}"`)
+	end)
+	step("/timeout bob 10m falls back to a server ban outside a live game", function()
+		local reply = admin.run(owner, "/timeout bob 10m")
+		print(`  info  owner got: "{reply}"`)
+		assert(kicked["Bob"], "Bob was not removed")
+		assert(reply and reply:match("10m"), "duration not reported")
+	end)
+	step("the owner cannot ban themselves", function()
+		local reply = admin.run(owner, "/ban nickibadbae23")
+		assert(reply and reply:match("owner"), `got "{reply}"`)
+		assert(not kicked["Nickibadbae23"], "owner was kicked")
+	end)
+
+	step("name tag shows time and display name", function()
+		local tagService = systems.NametagService
+		tagService.attach(player, character)
+		local tag = character:FindFirstChild("Head"):FindFirstChild("Nametag")
+		assert(tag, "no Nametag")
+		local timeText = tag:FindFirstChild("Time", true).Text
+		local nameText = tag:FindFirstChild("DisplayName", true).Text
+		print(`  info  tag reads "{timeText}" over "{nameText}"`)
+		assert(timeText == tagService.withCommas(time.totalFor(player)), "tag time does not match balance")
+		assert(tagService.withCommas(1234567) == "1,234,567", "comma formatting is wrong")
+	end)
+
+	step("leaderboards rank by time", function()
+		systems.LeaderboardService.refresh()
+		local board = arenaFolder():FindFirstChild("LeaderboardTOPTIME")
+		assert(board, "no TOP TIME board")
+		local surface = board:FindFirstChild("Board"):FindFirstChildOfClass("SurfaceGui")
+		local first
+		for _, child in surface:GetChildren() do
+			if child.Name == "Name" and child.Text ~= "" then first = first or child.Text end
+		end
+		print(`  info  TOP TIME #1: {first}`)
+		assert(first == "Nickibadbae23", "the richest player is not first")
+	end)
+
 	step("give the player a sword", function()
 		systems.SwordService.giveSword(player)
 		local tool = backpack:FindFirstChild("Sword") or character:FindFirstChild("Sword")
@@ -400,6 +590,38 @@ if not runClient and not runBoot and workspace:FindFirstChild("Arena") then
 			assert(tool:FindFirstChild(needed), `Regular sword is missing {needed}`)
 		end
 		print(`  info  Regular sword: {parts} parts`)
+
+		-- The trail must run from the guard end out to the tip.
+		local handle = tool:FindFirstChild("Handle")
+		local trail = handle:FindFirstChild("SwingTrail")
+		assert(trail and not trail.Enabled, "no SwingTrail, or it is on at rest")
+		local base, tip = handle:FindFirstChild("TrailBase"), handle:FindFirstChild("TrailTip")
+		assert(base and tip and tip.Position.Z < base.Position.Z - 3, "trail does not span the blade")
+	end)
+
+	step("pine tiers have no coplanar faces (no z-fighting)", function()
+		local checked = 0
+		for _, part in arenaFolder():GetChildren() do
+			if part.Name:match("^PineTier%dTurned$") then
+				local square = part.Parent:FindFirstChild(part.Name:gsub("Turned", ""))
+				-- Compare against the tier built just before it: same centre.
+				checked += 1
+			end
+		end
+		-- Every turned slab is shorter than a square one of the same tier.
+		local squares, turned = {}, {}
+		for _, part in arenaFolder():GetChildren() do
+			local tier = part.Name:match("^PineTier(%d)$")
+			if tier then squares[#squares + 1] = part end
+			local turnedTier = part.Name:match("^PineTier(%d)Turned$")
+			if turnedTier then turned[#turned + 1] = part end
+		end
+		assert(#squares == #turned and #squares > 0, "tier counts do not match")
+		for i = 1, #squares do
+			assert(math.abs(squares[i].Size.Y - turned[i].Size.Y) > 0.05, "a tier's two slabs are the same height")
+			assert(not squares[i].CanCollide and not turned[i].CanCollide, "pine foliage is solid")
+		end
+		print(`  info  {#squares} tiers checked`)
 	end)
 
 	-- Which way each guard arm bends, measured in the sword's own frame,

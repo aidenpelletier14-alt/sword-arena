@@ -1,0 +1,486 @@
+--!strict
+-- Owner commands, typed in chat.
+--
+--   /help
+--   /give_time <amount>                    give yourself time
+--   /give_others_time <players> <amount>   give time to other players
+--   /set_time <players> <amount>           set a balance outright
+--   /kick <player> [reason]
+--   /ban <player> [reason]                 permanent
+--   /timeout <player> <length> [reason]    temporary ban: 30s, 10m, 2h, 1d
+--   /unban <username>
+--
+-- <players> is a name or display name (the start of one is enough if it is
+-- unambiguous), several separated by commas, or me / all / others. Amounts
+-- take k, m, b and t: 500, 2.5k, 1m.
+--
+-- Who counts as the owner is decided here, on the server, by UserId: the
+-- username in Config is looked up once at startup. Nothing a client sends can
+-- make it think otherwise. Everyone else who types a command gets told no.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TextChatService = game:GetService("TextChatService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("Config"))
+local Remotes = require(Shared:WaitForChild("Remotes"))
+
+local TimeService = require(script.Parent:WaitForChild("TimeService"))
+
+local ADMIN = Config.ADMIN
+
+local AdminService = {}
+
+local notice: RemoteEvent
+
+-- UserIds with owner powers: the configured ones, plus whatever the owner's
+-- username resolves to at startup.
+local ownerIds: { [number]: boolean } = {}
+for _, id in ADMIN.OWNER_USER_IDS do
+	ownerIds[id] = true
+end
+
+-- Bans that only live as long as this server, used when Roblox's ban API is
+-- unavailable (it does not work in Studio). UserId -> os.time() it ends.
+local sessionBans: { [number]: number } = {}
+
+--------------------------------------------------------------------------------
+-- Who is the owner
+--------------------------------------------------------------------------------
+
+function AdminService.isOwner(player: Player): boolean
+	if ownerIds[player.UserId] then
+		return true
+	end
+	-- Fallback while the lookup is pending or if it failed. A username is
+	-- unique while someone holds it, so this is sound for the account that
+	-- has it now.
+	return string.lower(player.Name) == string.lower(ADMIN.OWNER_USERNAME)
+end
+
+--------------------------------------------------------------------------------
+-- Parsing
+--------------------------------------------------------------------------------
+
+local SUFFIX: { [string]: number } = { k = 1e3, m = 1e6, b = 1e9, t = 1e12 }
+
+local function parseAmount(text: string?, allowZero: boolean): number?
+	if not text then
+		return nil
+	end
+	local digits, suffix = string.match(string.lower(text), "^([%d%.]+)([kmbt]?)$")
+	local value = if digits then tonumber(digits) else nil
+	if not value then
+		return nil
+	end
+	value = math.floor(value * (SUFFIX[suffix or ""] or 1))
+	if value < 0 or (value == 0 and not allowZero) or value > ADMIN.MAX_AMOUNT then
+		return nil
+	end
+	return value
+end
+
+local UNIT: { [string]: number } = { s = 1, m = 60, h = 3600, d = 86400 }
+
+-- "30s", "10m", "2h", "1d". A bare number means minutes.
+local function parseDuration(text: string?): number?
+	if not text then
+		return nil
+	end
+	local digits, unit = string.match(string.lower(text), "^([%d%.]+)([smhd]?)$")
+	local value = if digits then tonumber(digits) else nil
+	if not value or value <= 0 then
+		return nil
+	end
+	local seconds = math.floor(value * (UNIT[unit or ""] or 60))
+	return math.clamp(seconds, 1, 365 * 86400)
+end
+
+local function describeDuration(seconds: number): string
+	if seconds % 86400 == 0 then
+		return `{seconds // 86400}d`
+	elseif seconds % 3600 == 0 then
+		return `{seconds // 3600}h`
+	elseif seconds % 60 == 0 then
+		return `{seconds // 60}m`
+	end
+	return `{seconds}s`
+end
+
+local function words(text: string): { string }
+	local out = {}
+	for word in string.gmatch(text, "%S+") do
+		table.insert(out, word)
+	end
+	return out
+end
+
+-- Exact name or display name first, then an unambiguous prefix of either.
+local function findOne(query: string): Player?
+	local q = string.lower(query)
+	for _, player in Players:GetPlayers() do
+		if string.lower(player.Name) == q or string.lower(player.DisplayName) == q then
+			return player
+		end
+	end
+
+	local match: Player? = nil
+	for _, player in Players:GetPlayers() do
+		local name, display = string.lower(player.Name), string.lower(player.DisplayName)
+		if string.sub(name, 1, #q) == q or string.sub(display, 1, #q) == q then
+			if match and match ~= player then
+				return nil -- ambiguous
+			end
+			match = player
+		end
+	end
+	return match
+end
+
+-- me / all / others / name / several,names. Returns the players, or an error.
+local function findPlayers(caller: Player, query: string?): ({ Player }, string?)
+	if not query then
+		return {}, "Say which player."
+	end
+
+	local q = string.lower(query)
+	if q == "me" then
+		return { caller }, nil
+	elseif q == "all" then
+		return Players:GetPlayers(), nil
+	elseif q == "others" then
+		local others = {}
+		for _, player in Players:GetPlayers() do
+			if player ~= caller then
+				table.insert(others, player)
+			end
+		end
+		return others, nil
+	end
+
+	local found: { Player } = {}
+	for name in string.gmatch(query, "[^,]+") do
+		local player = findOne(name)
+		if not player then
+			return {}, `No single player matches "{name}".`
+		end
+		if not table.find(found, player) then
+			table.insert(found, player)
+		end
+	end
+	return found, nil
+end
+
+local function names(players: { Player }): string
+	if #players == 0 then
+		return "nobody"
+	elseif #players > 3 then
+		return `{#players} players`
+	end
+	local list = {}
+	for _, player in players do
+		table.insert(list, player.DisplayName)
+	end
+	return table.concat(list, ", ")
+end
+
+-- The one target for kick, ban and timeout, refusing yourself and any owner.
+local function findTarget(caller: Player, query: string?): (Player?, string?)
+	if not query then
+		return nil, "Say which player."
+	end
+	local target = findOne(query)
+	if not target then
+		return nil, `No single player matches "{query}".`
+	end
+	if target == caller or AdminService.isOwner(target) then
+		return nil, "You can't use that on an owner."
+	end
+	return target, nil
+end
+
+--------------------------------------------------------------------------------
+-- Banning
+--------------------------------------------------------------------------------
+
+-- Bans through Roblox's own ban system, which survives server restarts and
+-- rejoins. That only works in a published game; in Studio it errors, so fall
+-- back to a ban for this server only. Returns true for a real ban.
+local function ban(target: Player, seconds: number?, reason: string, by: Player): boolean
+	local ok = pcall(function()
+		Players:BanAsync({
+			UserIds = { target.UserId },
+			ApplyToUniverse = true,
+			Duration = seconds or -1,
+			DisplayReason = reason,
+			PrivateReason = `{if seconds then "Timeout" else "Ban"} by {by.Name}`,
+			ExcludeAltAccounts = false,
+		})
+	end)
+
+	if not ok then
+		sessionBans[target.UserId] = if seconds then os.time() + seconds else math.huge
+		target:Kick(reason)
+	end
+	return ok
+end
+
+--------------------------------------------------------------------------------
+-- Commands
+--------------------------------------------------------------------------------
+
+type Command = {
+	usage: string,
+	run: (caller: Player, args: { string }, rest: string) -> string,
+}
+
+local COMMANDS: { [string]: Command } = {}
+
+COMMANDS.help = {
+	usage = "/help",
+	run = function()
+		return "Commands: /give_time  /give_others_time  /set_time  /kick  /ban  /timeout  /unban"
+	end,
+}
+
+COMMANDS.give_time = {
+	usage = "/give_time <amount>",
+	run = function(caller, args)
+		local amount = parseAmount(args[1], false)
+		if not amount then
+			return "Usage: /give_time <amount>  e.g. /give_time 2.5k"
+		end
+		TimeService.grant(caller, amount)
+		return `Gave you {amount} time.`
+	end,
+}
+
+COMMANDS.give_others_time = {
+	usage = "/give_others_time <players> <amount>",
+	run = function(caller, args)
+		local amount = parseAmount(args[2], false)
+		if not amount then
+			return "Usage: /give_others_time <players> <amount>  e.g. /give_others_time all 500"
+		end
+		local targets, err = findPlayers(caller, args[1])
+		if err then
+			return err
+		end
+		for _, target in targets do
+			TimeService.grant(target, amount)
+		end
+		return `Gave {amount} time to {names(targets)}.`
+	end,
+}
+
+COMMANDS.set_time = {
+	usage = "/set_time <players> <amount>",
+	run = function(caller, args)
+		local amount = parseAmount(args[2], true)
+		if not amount then
+			return "Usage: /set_time <players> <amount>  e.g. /set_time me 0"
+		end
+		local targets, err = findPlayers(caller, args[1])
+		if err then
+			return err
+		end
+		for _, target in targets do
+			TimeService.setTotal(target, amount)
+		end
+		return `Set {names(targets)} to {amount} time.`
+	end,
+}
+
+COMMANDS.kick = {
+	usage = "/kick <player> [reason]",
+	run = function(caller, args, rest)
+		local target, err = findTarget(caller, args[1])
+		if not target then
+			return err or "Usage: /kick <player> [reason]"
+		end
+		local reason = if rest ~= "" then rest else "Kicked by the owner."
+		target:Kick(reason)
+		return `Kicked {target.DisplayName}.`
+	end,
+}
+
+COMMANDS.ban = {
+	usage = "/ban <player> [reason]",
+	run = function(caller, args, rest)
+		local target, err = findTarget(caller, args[1])
+		if not target then
+			return err or "Usage: /ban <player> [reason]"
+		end
+		local name = target.DisplayName
+		local reason = if rest ~= "" then rest else "Banned by the owner."
+		if ban(target, nil, reason, caller) then
+			return `Banned {name}.`
+		end
+		return `Banned {name} from this server. (Roblox bans only work in a published game.)`
+	end,
+}
+
+COMMANDS.timeout = {
+	usage = "/timeout <player> <length> [reason]",
+	run = function(caller, args)
+		local seconds = parseDuration(args[2])
+		if not seconds then
+			return "Usage: /timeout <player> <length> [reason]  e.g. /timeout Bob 10m"
+		end
+		local target, err = findTarget(caller, args[1])
+		if not target then
+			return err or "Usage: /timeout <player> <length> [reason]"
+		end
+		local name = target.DisplayName
+		local reason = table.concat(args, " ", 3)
+		reason = if reason ~= "" then reason else `Timed out for {describeDuration(seconds)}.`
+		if ban(target, seconds, reason, caller) then
+			return `Timed out {name} for {describeDuration(seconds)}.`
+		end
+		return `Timed out {name} from this server for {describeDuration(seconds)}. (Roblox bans only work in a published game.)`
+	end,
+}
+
+COMMANDS.unban = {
+	usage = "/unban <username>",
+	run = function(_caller, args)
+		local username = args[1]
+		if not username then
+			return "Usage: /unban <username>"
+		end
+
+		local found, userId = pcall(function(): number
+			return Players:GetUserIdFromNameAsync(username)
+		end)
+		if not found or typeof(userId) ~= "number" then
+			return `No Roblox user called "{username}".`
+		end
+
+		sessionBans[userId] = nil
+		local ok = pcall(function()
+			Players:UnbanAsync({ UserIds = { userId }, ApplyToUniverse = true })
+		end)
+		return if ok then `Unbanned {username}.` else `Unbanned {username} on this server.`
+	end,
+}
+
+--------------------------------------------------------------------------------
+-- Running a command
+--------------------------------------------------------------------------------
+
+-- Parses and runs one chat line. Returns the reply it sent, or nil if the line
+-- was not a command. Public so the smoke test can drive it.
+function AdminService.run(player: Player, text: string): string?
+	local name, rest = string.match(text, "^/([%w_]+)%s*(.*)$")
+	if not name then
+		return nil
+	end
+
+	local command = COMMANDS[string.lower(name)]
+	if not command then
+		return nil
+	end
+
+	local reply: string
+	if not AdminService.isOwner(player) then
+		reply = "Only the owner can use that."
+	else
+		local args = words(rest or "")
+		-- Everything after the first word, kept whole, for reasons.
+		local tail = string.match(rest or "", "^%S+%s+(.+)$") or ""
+		local ok, result = pcall(command.run, player, args, tail)
+		reply = if ok then result else `That failed: {result}`
+		print(`[SwordArena] {player.Name} ran /{name} {rest}: {reply}`)
+	end
+
+	if notice then
+		notice:FireClient(player, reply)
+	end
+	return reply
+end
+
+--------------------------------------------------------------------------------
+-- Chat
+--------------------------------------------------------------------------------
+
+-- Modern chat (TextChatService) delivers commands through TextChatCommand
+-- objects; old chat through Player.Chatted. Only one is wired up, so no line
+-- can run twice.
+local function hookChat()
+	if TextChatService.ChatVersion == Enum.ChatVersion.TextChatService then
+		local folder = TextChatService:FindFirstChild("TextChatCommands")
+		if not folder then
+			local created = Instance.new("Folder")
+			created.Name = "TextChatCommands"
+			created.Parent = TextChatService
+			folder = created
+		end
+
+		for name in COMMANDS do
+			local command = Instance.new("TextChatCommand")
+			command.Name = `SwordArena_{name}`
+			command.PrimaryAlias = `/{name}`
+			-- Kept out of everyone's autocomplete; the owner knows them.
+			command.AutocompleteVisible = false
+			command.Triggered:Connect(function(source: TextSource, text: string)
+				local player = Players:GetPlayerByUserId(source.UserId)
+				if player then
+					AdminService.run(player, text)
+				end
+			end)
+			command.Parent = folder
+		end
+	else
+		local function listen(player: Player)
+			player.Chatted:Connect(function(message)
+				AdminService.run(player, message)
+			end)
+		end
+		for _, player in Players:GetPlayers() do
+			listen(player)
+		end
+		Players.PlayerAdded:Connect(listen)
+	end
+end
+
+--------------------------------------------------------------------------------
+-- Lifecycle
+--------------------------------------------------------------------------------
+
+function AdminService.init()
+	notice = Remotes.get("Notice")
+end
+
+function AdminService.start()
+	hookChat()
+
+	-- Turn session-banned players away if they rejoin this server.
+	local function check(player: Player)
+		local untilTime = sessionBans[player.UserId]
+		if untilTime and os.time() < untilTime then
+			player:Kick("You are banned from this server.")
+		end
+	end
+	for _, player in Players:GetPlayers() do
+		check(player)
+	end
+	Players.PlayerAdded:Connect(check)
+
+	-- Pin the owner to a UserId, so the powers follow the account rather than
+	-- the name.
+	task.spawn(function()
+		local ok, id = pcall(function(): number
+			return Players:GetUserIdFromNameAsync(ADMIN.OWNER_USERNAME)
+		end)
+		if ok and typeof(id) == "number" then
+			ownerIds[id] = true
+		else
+			warn(
+				`[SwordArena] could not look up owner "{ADMIN.OWNER_USERNAME}"; matching by name instead`
+			)
+		end
+	end)
+end
+
+return AdminService
