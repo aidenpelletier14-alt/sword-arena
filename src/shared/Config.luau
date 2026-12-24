@@ -142,26 +142,31 @@ return table.freeze({
 
 	ARENA = table.freeze({
 		GENERATE_PLACEHOLDER = true,
-		-- High in the sky, so the dome is the whole world and there is
-		-- nothing visible beneath it.
 		CENTER = Vector3.new(0, 500, 0),
-		RADIUS = 250,
-		-- Lattice density. Panels are generated per rib/segment cell, so
-		-- these also set how smooth the glass shell looks. Raising them
-		-- multiplies part count: ribs x segments x 2, roughly. 24x12 comes
-		-- to about 750 parts, all anchored.
+		RADIUS = 200,
+		-- Solid wall around the rim. The glass roof springs from the top of
+		-- it, so raising this lifts the dome too.
+		WALL_HEIGHT = 15,
+		-- The safe plaza in the middle: no PvP, no time earned. Step off it
+		-- and you are fair game.
+		PLAZA_RADIUS = 45,
+		-- Roof density. Panels are generated per rib/segment cell, so these
+		-- also set how smooth the glass looks. Raising them multiplies part
+		-- count: ribs x segments x 2, roughly.
 		DOME_RIBS = 24,
-		DOME_SEGMENTS = 12,
+		DOME_SEGMENTS = 10,
 		DOME_RINGS = 3,
 	}),
 
-	-- Concentric scoring zones on the arena floor, measured from the centre.
-	-- Innermost first: the first match wins.
+	-- Concentric bands on the floor, measured from the centre and listed
+	-- innermost first: the first band whose radius covers you wins. Further
+	-- out is further from safety, so it pays more.
 	TIME = table.freeze({
 		PER_SECOND = 1,
 		RINGS = table.freeze({
-			table.freeze({ radius = 50, multiplier = 3, color = Color3.fromRGB(255, 203, 72) }),
-			table.freeze({ radius = 120, multiplier = 2, color = Color3.fromRGB(236, 131, 56) }),
+			table.freeze({ radius = 100, multiplier = 1, color = Color3.fromRGB(236, 242, 250) }),
+			table.freeze({ radius = 155, multiplier = 2, color = Color3.fromRGB(46, 140, 70) }),
+			table.freeze({ radius = 200, multiplier = 3, color = Color3.fromRGB(168, 36, 44) }),
 		}) :: { { radius: number, multiplier: number, color: Color3 } },
 	}),
 

@@ -119,6 +119,11 @@ local function tick()
 			continue
 		end
 
+		-- The plaza pays nothing. Stepping off it is what earns.
+		if ArenaService.isSafe(rig.root.Position) then
+			continue
+		end
+
 		local multiplier = multiplierAt(rig.root.Position)
 		local total = (totals[player] or 0) + TIME.PER_SECOND * multiplier
 		totals[player] = total

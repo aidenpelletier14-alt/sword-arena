@@ -8,6 +8,7 @@
 -- do is swing at the legal rate while standing somewhere legal.
 
 local Players = game:GetService("Players")
+local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -16,6 +17,7 @@ local Remotes = require(Shared:WaitForChild("Remotes"))
 local Types = require(Shared:WaitForChild("Types"))
 local Character = require(Shared:WaitForChild("Util"):WaitForChild("Character"))
 
+local ArenaService = require(script.Parent:WaitForChild("ArenaService"))
 local StatsService = require(script.Parent:WaitForChild("StatsService"))
 local TimeService = require(script.Parent:WaitForChild("TimeService"))
 
@@ -113,6 +115,10 @@ local function pushState(player: Player)
 		multiplier = TimeService.multiplierFor(player),
 		aliveFor = TimeService.aliveForSeconds(player),
 		alive = Character.isAlive(player.Character),
+		safe = (function(): boolean
+			local rig = Character.rig(player.Character)
+			return rig ~= nil and ArenaService.isSafe(rig.root.Position)
+		end)(),
 		owned = ownedList,
 		equipped = chosenSword[player] or Config.DEFAULT_SWORD,
 	}
@@ -136,7 +142,12 @@ local function buildSword(stats: SwordStats): Tool
 	tool.ToolTip = `{stats.displayName} — click to slash, double-click to lunge`
 	tool.RequiresHandle = true
 	tool.CanBeDropped = false
-	tool.Grip = CFrame.new(0, 0, 0.15)
+	-- Blade up, not out. With an identity grip the handle's -Z (the blade)
+	-- lies along the hand's -Z, which points forward -- so the sword stuck
+	-- straight out of the fist. Rolling the grip a quarter turn about X maps
+	-- that -Z onto the hand's +Y, and the sword stands upright in the hand.
+	-- For a readier-looking pose, add a few degrees back: math.rad(15).
+	tool.Grip = CFrame.Angles(-math.pi / 2, 0, 0)
 	tool:SetAttribute("SwordId", stats.id)
 
 	local handle = Instance.new("Part")
@@ -389,6 +400,11 @@ local function findTargets(
 			continue
 		end
 
+		-- So does standing on the plaza.
+		if ArenaService.isSafe(victimRig.root.Position) then
+			continue
+		end
+
 		if hasLineOfSight(rig, victimRig) then
 			table.insert(targets, victimRig)
 		end
@@ -546,6 +562,12 @@ local function onSwingRequested(player: Player, rawKind: unknown)
 		return
 	end
 
+	-- No swinging from the plaza. Checked on the attacker as well as on each
+	-- target, so you cannot stand in safety and reach out.
+	if ArenaService.isSafe(rig.root.Position) then
+		return
+	end
+
 	local tool = rig.character:FindFirstChild("Sword")
 	if not tool or not tool:IsA("Tool") then
 		return
@@ -602,12 +624,11 @@ end
 -- Buying and equipping
 --------------------------------------------------------------------------------
 
-local function onSwordRequested(player: Player, rawId: unknown)
-	if typeof(rawId) ~= "string" then
-		return
-	end
-
-	local stats = byId[rawId]
+-- Shared by the shop panel and the plaza podiums: buy it if they do not own
+-- it, then equip it. The price is read from Config here, never sent by the
+-- client, so neither entry point can be talked into a discount.
+local function equipOrBuy(player: Player, id: string)
+	local stats = byId[id]
 	if not stats then
 		return
 	end
@@ -633,6 +654,155 @@ local function onSwordRequested(player: Player, rawId: unknown)
 	end
 
 	pushState(player)
+end
+
+local function onSwordRequested(player: Player, rawId: unknown)
+	if typeof(rawId) ~= "string" then
+		return
+	end
+	equipOrBuy(player, rawId)
+end
+
+--------------------------------------------------------------------------------
+-- Plaza podiums
+--------------------------------------------------------------------------------
+
+-- A stand per sword around the plaza: pedestal, the weapon itself held above
+-- it, a sign, and a prompt to buy or equip. The prompt is handled on the
+-- server, so walking up to a podium goes through exactly the same checks as
+-- clicking the shop panel.
+local function buildPodium(stats: SwordStats, stand: CFrame, parent: Instance)
+	local model = Instance.new("Model")
+	model.Name = `{stats.id}Podium`
+
+	local base = Instance.new("Part")
+	base.Name = "Base"
+	base.Size = Vector3.new(7, 1.2, 7)
+	base.CFrame = stand * CFrame.new(0, 0.6, 0)
+	base.Anchored = true
+	base.Color = Color3.fromRGB(44, 52, 70)
+	base.Material = Enum.Material.Marble
+	base.TopSurface = Enum.SurfaceType.Smooth
+	base.BottomSurface = Enum.SurfaceType.Smooth
+	base.Parent = model
+
+	local column = Instance.new("Part")
+	column.Name = "Column"
+	column.Size = Vector3.new(2.6, 4.2, 2.6)
+	column.CFrame = stand * CFrame.new(0, 3.3, 0)
+	column.Anchored = true
+	column.Color = Color3.fromRGB(62, 72, 96)
+	column.Material = Enum.Material.Marble
+	column.TopSurface = Enum.SurfaceType.Smooth
+	column.BottomSurface = Enum.SurfaceType.Smooth
+	column.Parent = model
+
+	-- Light in the sword's own colour, washing up the column.
+	local halo = Instance.new("Part")
+	halo.Name = "Halo"
+	halo.Size = Vector3.new(5, 0.3, 5)
+	halo.CFrame = stand * CFrame.new(0, 5.5, 0)
+	halo.Anchored = true
+	halo.CanCollide = false
+	halo.Transparency = 0.5
+	halo.Color = stats.glowColor or stats.bladeColor
+	halo.Material = Enum.Material.Neon
+	halo.Parent = model
+
+	local haloShape = Instance.new("SpecialMesh")
+	haloShape.MeshType = Enum.MeshType.Cylinder
+	haloShape.Scale = Vector3.new(0.06, 1, 1)
+	haloShape.Parent = halo
+	halo.CFrame = stand * CFrame.new(0, 5.5, 0) * CFrame.Angles(0, 0, math.rad(90))
+
+	local light = Instance.new("PointLight")
+	light.Color = stats.glowColor or Color3.fromRGB(190, 210, 240)
+	light.Brightness = 3
+	light.Range = 22
+	light.Parent = halo
+
+	-- The weapon itself, floating above the column, blade up. Built with the
+	-- same function as the real thing, then anchored so it just hangs there.
+	local display = buildSword(stats)
+	local blade = Instance.new("Model")
+	blade.Name = "Display"
+
+	local handle = display:FindFirstChild("Handle")
+	for _, child in display:GetChildren() do
+		if child:IsA("BasePart") then
+			child.Anchored = true
+			child.CanCollide = false
+			child.Parent = blade
+		end
+	end
+	display:Destroy()
+
+	if handle and handle:IsA("BasePart") then
+		blade.PrimaryPart = handle
+	end
+	-- Rotate so the blade, which runs along -Z, points at the sky.
+	blade:PivotTo(stand * CFrame.new(0, 8.5, 0) * CFrame.Angles(math.pi / 2, 0, 0))
+	blade.Parent = model
+
+	local sign = Instance.new("BillboardGui")
+	sign.Name = "Sign"
+	sign.Size = UDim2.fromScale(9, 3)
+	sign.StudsOffsetWorldSpace = Vector3.new(0, 13.5, 0)
+	sign.AlwaysOnTop = false
+	sign.MaxDistance = 220
+	sign.Adornee = column
+	sign.Parent = column
+
+	local title = Instance.new("TextLabel")
+	title.BackgroundTransparency = 1
+	title.Size = UDim2.fromScale(1, 0.55)
+	title.Font = Enum.Font.GothamBold
+	title.TextScaled = true
+	title.TextColor3 = Color3.fromRGB(255, 255, 255)
+	title.TextStrokeTransparency = 0.4
+	title.Text = string.upper(stats.displayName)
+	title.Parent = sign
+
+	local price = Instance.new("TextLabel")
+	price.BackgroundTransparency = 1
+	price.Position = UDim2.fromScale(0, 0.55)
+	price.Size = UDim2.fromScale(1, 0.45)
+	price.Font = Enum.Font.GothamBold
+	price.TextScaled = true
+	price.TextStrokeTransparency = 0.5
+	price.TextColor3 = if stats.cost > 0
+		then Color3.fromRGB(255, 206, 92)
+		else Color3.fromRGB(140, 235, 150)
+	price.Text = if stats.cost > 0 then `{stats.cost} TIME` else "FREE"
+	price.Parent = sign
+
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.Name = "Take"
+	prompt.ActionText = if stats.cost > 0 then "Buy / Equip" else "Equip"
+	prompt.ObjectText = stats.displayName
+	prompt.HoldDuration = 0.2
+	prompt.MaxActivationDistance = 11
+	prompt.RequiresLineOfSight = false
+	prompt:SetAttribute("SwordId", stats.id)
+	prompt.Parent = column
+
+	model.Parent = parent
+end
+
+local function buildPodiums()
+	local folder = ArenaService.arenaFolder()
+	if not folder then
+		warn("[SwordArena] no Arena folder; skipping sword podiums")
+		return
+	end
+
+	local stands = ArenaService.podiumCFrames(#Config.SWORDS)
+	for index, stats in Config.SWORDS do
+		local stand = stands[index]
+		if stand then
+			buildPodium(stats, stand, folder)
+		end
+	end
 end
 
 --------------------------------------------------------------------------------
@@ -715,6 +885,17 @@ end
 function SwordService.start()
 	requestSwing.OnServerEvent:Connect(onSwingRequested)
 	requestSword.OnServerEvent:Connect(onSwordRequested)
+
+	-- Podiums are built in start(), not init(), because they need the arena
+	-- and the loader runs every init() before any start().
+	buildPodiums()
+
+	ProximityPromptService.PromptTriggered:Connect(function(prompt, player)
+		local id = prompt:GetAttribute("SwordId")
+		if typeof(id) == "string" then
+			equipOrBuy(player, id)
+		end
+	end)
 
 	-- The HUD is refreshed whenever the balance moves, so this system is the
 	-- only one that talks to the client about player state.

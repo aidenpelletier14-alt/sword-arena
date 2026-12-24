@@ -44,6 +44,7 @@ local playerState: RemoteEvent
 local notice: RemoteEvent
 local requestSword: RemoteEvent
 
+local zoneLabel: TextLabel
 local aliveLabel: TextLabel
 local timeLabel: TextLabel
 local multiplierLabel: TextLabel
@@ -433,16 +434,22 @@ local function buildTop(gui: ScreenGui)
 	timeLabel.TextColor3 = INK.gold
 	timeLabel.Text = "0 time"
 
+	zoneLabel = label("Zone", gui)
+	zoneLabel.AnchorPoint = Vector2.new(0.5, 0)
+	zoneLabel.Position = UDim2.fromScale(0.5, 0.163)
+	zoneLabel.Size = UDim2.fromScale(0.16, 0.04)
+	zoneLabel.Text = "SAFE ZONE"
+
 	multiplierLabel = label("Multiplier", gui)
 	multiplierLabel.AnchorPoint = Vector2.new(0.5, 0)
-	multiplierLabel.Position = UDim2.fromScale(0.5, 0.165)
+	multiplierLabel.Position = UDim2.fromScale(0.5, 0.206)
 	multiplierLabel.Size = UDim2.fromScale(0.12, 0.035)
 	multiplierLabel.TextColor3 = Color3.fromRGB(255, 180, 90)
 	multiplierLabel.Visible = false
 
 	noticeLabel = label("Notice", gui)
 	noticeLabel.AnchorPoint = Vector2.new(0.5, 0)
-	noticeLabel.Position = UDim2.fromScale(0.5, 0.215)
+	noticeLabel.Position = UDim2.fromScale(0.5, 0.252)
 	noticeLabel.Size = UDim2.fromScale(0.4, 0.04)
 	noticeLabel.TextColor3 = INK.gold
 	noticeLabel.Visible = false
@@ -491,7 +498,19 @@ local function onPlayerState(snapshot: Types.PlayerSnapshot)
 	aliveLabel.TextColor3 = if snapshot.alive then INK.text else INK.bad
 	timeLabel.Text = `{snapshot.time} time`
 
-	if snapshot.multiplier > 1 and snapshot.alive then
+	if not snapshot.alive then
+		zoneLabel.Visible = false
+	elseif snapshot.safe then
+		zoneLabel.Visible = true
+		zoneLabel.Text = "SAFE ZONE"
+		zoneLabel.TextColor3 = INK.good
+	else
+		zoneLabel.Visible = true
+		zoneLabel.Text = "PVP ENABLED"
+		zoneLabel.TextColor3 = INK.bad
+	end
+
+	if snapshot.multiplier > 1 and snapshot.alive and not snapshot.safe then
 		multiplierLabel.Text = `{snapshot.multiplier}x RING`
 		multiplierLabel.Visible = true
 	else

@@ -34,11 +34,13 @@ player drops straight into the dome, armed.
   Stand in the orange ring (120 studs out) for **2x**, the gold centre
   (50 studs) for **3x**. The HUD
   shows how long this life has lasted and your banked total.
-- Click the **SWORDS** tab on the right edge to open the shop. Click a locked
-  sword to buy it, an owned one to equip it, and the X to close. Purchases
-  last for the session.
-- You spawn on the pad in the middle of the dome with 3 seconds of spawn
-  protection, which drops the moment you swing.
+- Buy swords two ways: the **SWORDS** tab on the right edge of the screen, or
+  by walking up to the podium holding it on the plaza and pressing the prompt.
+  Both go through the same server-side check. Purchases last for the session.
+- You spawn on the **plaza** in the middle. It is a safe zone: nobody can hurt
+  you and you cannot hurt anyone, and no time is earned. Step off it and PvP
+  is live — the HUD switches from SAFE ZONE to PVP ENABLED. You also get 3
+  seconds of spawn protection, which drops the moment you swing.
 
 ### The swords
 
@@ -68,9 +70,9 @@ returns a table with `init` and/or `start`.
 
 | Module | Job |
 | --- | --- |
-| `server/Systems/SwordService` | Builds swords, validates swings, hit detection, damage, effects, purchases, kill credit |
+| `server/Systems/SwordService` | Builds swords and plaza podiums, validates swings, hit detection, damage, effects, purchases, kill credit |
 | `server/Systems/TimeService` | Owns the time balance: earning, ring multipliers, spending, the alive timer |
-| `server/Systems/ArenaService` | Generates the dome, deletes Roblox's default scene, owns the spawn pad |
+| `server/Systems/ArenaService` | Generates the arena, wall, roof, plaza and decorations; owns the spawn and the safe-zone test |
 | `server/Systems/StatsService` | Session-only leaderstats (Kills, Time) |
 | `client/Controllers/SwordController` | Mouse input, swing animation and sound, hit feedback |
 | `client/Controllers/HudController` | Alive timer, time balance, sword shop, kill feed |
@@ -106,13 +108,17 @@ second; dome size and density; spawn protection.
 The dome and the sword models are generated in code so the game is playable
 before you build anything.
 
-- **The dome** has a 250-stud radius: a metal lattice plus a glass shell of
-  one flat panel per lattice cell, since Roblox has no curved surface.
-  `DOME_RIBS` and `DOME_SEGMENTS` set how smooth it looks and roughly double
-  the part count between them — 24x12 comes to about 750 parts, all anchored.
-  The glass is **solid**, so the shell is the barrier in every direction,
-  including straight up. An invisible wall closes the seams near the floor,
-  where flat panels meeting on a curve leave hairline gaps.
+- **The arena** is 200 studs across with a solid 15-stud ice wall around the
+  rim, and a glass roof springing from the top of it: one flat pane per
+  lattice cell, since Roblox has no curved surface. The glass is solid, so
+  there is no way out over the top either. `DOME_RIBS` and `DOME_SEGMENTS`
+  set how smooth the roof looks and roughly double the part count between
+  them. The whole place comes to about 940 anchored parts.
+- **The Christmas dressing** — trees, candy canes, presents, fairy lights and
+  the snowfall emitter — is all in `buildDecorations()` and
+  `buildTree()`/`buildGift()`/`buildCandyCane()`. Delete the call to drop the
+  theme without touching anything else. Roblox has no cone primitive, so a
+  tree is stacked cylinders of decreasing radius.
 - **No baseplate.** Roblox's default Baseplate and SpawnLocation are deleted
   at startup and the dome floats at Y=500, so there is nothing underneath it.
   Set `WORLD.CLEAR_DEFAULT_BASEPLATE = false` to keep them. The baseplate is
@@ -152,7 +158,10 @@ CI runs both on every push and pull request.
   it can't be unit-tested as-is. Pulling the cooldown and hitbox maths into a
   pure module in `src/shared/` is the natural next step for TestEZ coverage.
 - Spawn protection is a plain ForceField, so a player who never swings is
-  invulnerable until they do.
+  invulnerable until they do. The plaza safe zone is separate and always on.
+- The podium swords are static. Spinning them would mean replicating a CFrame
+  every frame from the server; doing it in a client controller instead would
+  be nearly free, and is the right way if you want the motion.
 - Each module is required inside its own `pcall`, so a stale ModuleScript left
   behind in Studio warns and is skipped rather than killing the whole server
   script. If a system is missing in game, check the server Output for

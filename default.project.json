@@ -26,10 +26,25 @@
     },
     "Lighting": {
       "$properties": {
-        "Ambient": [0.35, 0.35, 0.4],
-        "OutdoorAmbient": [0.5, 0.5, 0.55],
+        "Ambient": [
+          0.33,
+          0.36,
+          0.44
+        ],
+        "OutdoorAmbient": [
+          0.47,
+          0.51,
+          0.6
+        ],
         "Brightness": 2,
-        "ClockTime": 15.5,
+        "ClockTime": 16.5,
+        "FogColor": [
+          0.76,
+          0.82,
+          0.9
+        ],
+        "FogEnd": 1400,
+        "FogStart": 400,
         "GlobalShadows": true,
         "Technology": "Future"
       }

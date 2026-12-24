@@ -20,6 +20,8 @@ export type PlayerSnapshot = {
 	-- Seconds since this life began; 0 while dead.
 	aliveFor: number,
 	alive: boolean,
+	-- True while standing on the plaza: no PvP, no time earned.
+	safe: boolean,
 	-- Ids of swords this player has unlocked.
 	owned: { string },
 	equipped: string,
