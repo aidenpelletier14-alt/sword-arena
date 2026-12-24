@@ -129,12 +129,20 @@ end
 --------------------------------------------------------------------------------
 
 -- The sword is assembled from parts at runtime so the game needs no uploaded
--- meshes. Local axes: the blade runs along -Z, out of the fist. The Handle is
--- the grip itself, which is why Tool.Grip is near-identity -- the hand closes
--- where a hand actually would.
+-- meshes. Local axes: the blade runs along -Z, the blade's width along Y, its
+-- thickness along X. The Handle is an invisible core at the centre of the
+-- grip, so Tool.Grip only has to turn the sword upright.
 --
 -- Swap the whole thing for a MeshPart named Handle when you have a model you
 -- like; nothing else in the file cares how the sword is shaped.
+
+-- Lengths, in studs, measured along the sword from the middle of the grip.
+local GRIP_LENGTH = 1.3
+local BLADE_LENGTH = 3.7
+local BLADE_WIDTH = 0.78
+local TIP_LENGTH = 1.05
+local GUARD_SPAN = 2.4
+
 local function buildSword(stats: SwordStats): Tool
 	local tool = Instance.new("Tool")
 	tool.Name = "Sword"
@@ -145,32 +153,39 @@ local function buildSword(stats: SwordStats): Tool
 	-- lies along the hand's -Z, which points forward -- so the sword stuck
 	-- straight out of the fist. Rolling the grip a quarter turn about X maps
 	-- that -Z onto the hand's +Y, and the sword stands upright in the hand.
-	-- For a readier-looking pose, add a few degrees back: math.rad(15).
 	tool.Grip = CFrame.Angles(-math.pi / 2, 0, 0)
 	tool:SetAttribute("SwordId", stats.id)
 
 	local handle = Instance.new("Part")
 	handle.Name = "Handle"
-	handle.Size = Vector3.new(0.36, 0.46, 1.7)
-	handle.Material = Enum.Material.SmoothPlastic
-	handle.Color = stats.gripColor
+	handle.Size = Vector3.new(0.4, 0.4, GRIP_LENGTH)
+	handle.Transparency = 1
 	handle.CanCollide = false
+	handle.CanQuery = false
 	handle.Massless = true
-	handle.TopSurface = Enum.SurfaceType.Smooth
-	handle.BottomSurface = Enum.SurfaceType.Smooth
 	handle.Parent = tool
 
-	-- Every other piece is positioned relative to the handle and welded. The
+	-- Every visible piece is positioned relative to the handle and welded. The
 	-- CFrame must be set before the WeldConstraint is enabled, or the weld
 	-- captures the wrong offset.
-	local function piece(name: string, size: Vector3, offset: CFrame, color: Color3): Part
-		local part = Instance.new("Part")
+	local function piece(
+		name: string,
+		className: string,
+		size: Vector3,
+		offset: CFrame,
+		color: Color3,
+		material: Enum.Material
+	): BasePart
+		local part = Instance.new(className) :: BasePart
 		part.Name = name
 		part.Size = size
 		part.Color = color
-		part.Material = stats.bladeMaterial
+		part.Material = material
 		part.CanCollide = false
+		part.CanQuery = false
+		part.CanTouch = false
 		part.Massless = true
+		part.CastShadow = false
 		part.TopSurface = Enum.SurfaceType.Smooth
 		part.BottomSurface = Enum.SurfaceType.Smooth
 		part.CFrame = handle.CFrame * offset
@@ -184,93 +199,222 @@ local function buildSword(stats: SwordStats): Tool
 		return part
 	end
 
-	-- Grip wrap: bands across the handle, like a bound leather hilt.
+	-- A cylinder's axis is its local X; a quarter turn about Y lays it along
+	-- the sword's Z.
+	local alongBlade = CFrame.Angles(0, math.pi / 2, 0)
+
+	local function cylinder(
+		name: string,
+		length: number,
+		diameter: number,
+		z: number,
+		color: Color3,
+		material: Enum.Material
+	)
+		local part = piece(
+			name,
+			"Part",
+			Vector3.new(length, diameter, diameter),
+			CFrame.new(0, 0, z) * alongBlade,
+			color,
+			material
+		);
+		(part :: Part).Shape = Enum.PartType.Cylinder
+		return part
+	end
+
+	local function ball(
+		name: string,
+		diameter: number,
+		offset: CFrame,
+		color: Color3,
+		material: Enum.Material
+	)
+		local part =
+			piece(name, "Part", Vector3.new(diameter, diameter, diameter), offset, color, material);
+		(part :: Part).Shape = Enum.PartType.Ball
+		return part
+	end
+
+	local gripEnd = GRIP_LENGTH / 2
+	local guardZ = -gripEnd - 0.22
+	local bladeStart = guardZ - 0.2
+	local bladeEnd = bladeStart - BLADE_LENGTH
+
+	---------------------------------------------------------------- hilt
+
+	cylinder("Grip", GRIP_LENGTH, 0.42, 0, stats.gripColor, Enum.Material.Fabric)
+
+	-- Wrap bands, like cord bound round a leather grip.
 	for index = -1, 1 do
-		local band = piece(
-			`GripBand{index + 2}`,
-			Vector3.new(0.42, 0.52, 0.13),
-			CFrame.new(0, 0, index * 0.45),
-			stats.gripBandColor
+		cylinder(
+			`GripWrap{index + 2}`,
+			0.09,
+			0.47,
+			index * 0.42,
+			stats.gripBandColor,
+			Enum.Material.Metal
 		)
-		band.Material = Enum.Material.SmoothPlastic
 	end
 
-	local pommel =
-		piece("Pommel", Vector3.new(0.6, 0.6, 0.4), CFrame.new(0, 0, 0.95), stats.guardColor)
-	pommel.Shape = Enum.PartType.Ball
-	pommel.Material = Enum.Material.Metal
+	cylinder("PommelCollar", 0.14, 0.5, gripEnd + 0.05, stats.guardColor, Enum.Material.Metal)
+	ball("Pommel", 0.62, CFrame.new(0, 0, gripEnd + 0.36), stats.guardColor, Enum.Material.Metal)
 
-	-- Crossguard, with the ends angled forward so it reads as curved rather
-	-- than as a plain bar.
-	local guard =
-		piece("Guard", Vector3.new(0.24, 2.3, 0.46), CFrame.new(0, 0, -0.98), stats.guardColor)
-	guard.Material = Enum.Material.Metal
+	cylinder("Ferrule", 0.2, 0.5, -gripEnd - 0.08, stats.guardColor, Enum.Material.Metal)
 
+	-- Crossguard: a straight bar finished with a ball at each end.
+	piece(
+		"Crossguard",
+		"Part",
+		Vector3.new(0.34, GUARD_SPAN, 0.32),
+		CFrame.new(0, 0, guardZ),
+		stats.guardColor,
+		Enum.Material.Metal
+	)
 	for _, side in { -1, 1 } do
-		local wing = piece(
-			`GuardWing{if side < 0 then "L" else "R"}`,
-			Vector3.new(0.24, 0.62, 0.42),
-			CFrame.new(0, side * 1.08, -1.08) * CFrame.Angles(math.rad(side * -28), 0, 0),
-			stats.guardColor
-		)
-		wing.Material = Enum.Material.Metal
-	end
-
-	-- Ricasso: the short unsharpened stub where the blade meets the guard.
-	piece("Ricasso", Vector3.new(0.2, 0.64, 0.5), CFrame.new(0, 0, -1.35), stats.bladeColor)
-
-	local blade =
-		piece("Blade", Vector3.new(0.17, 0.86, 4.5), CFrame.new(0, 0, -3.6), stats.bladeColor)
-
-	-- Fuller: the groove down the middle, set a hair proud so it is visible
-	-- against the blade rather than hidden inside it.
-	local fuller =
-		piece("Fuller", Vector3.new(0.19, 0.26, 4.0), CFrame.new(0, 0, -3.6), stats.accentColor)
-	fuller.Material = Enum.Material.Metal
-
-	-- Tip, tapered in three steps. Stacked boxes rather than a WedgePart:
-	-- a wedge's slope direction is easy to get wrong and impossible to check
-	-- without opening Studio, while this reads as a point from any angle.
-	local taper = { { 0.66, 0.34 }, { 0.44, 0.3 }, { 0.22, 0.26 } }
-	local tipZ = -5.85
-	for index, step in taper do
-		piece(
-			`Tip{index}`,
-			Vector3.new(0.17, step[1], step[2]),
-			CFrame.new(0, 0, tipZ - (index - 1) * 0.28),
-			stats.bladeColor
+		ball(
+			`GuardEnd{if side < 0 then "L" else "R"}`,
+			0.5,
+			CFrame.new(0, side * GUARD_SPAN / 2, guardZ),
+			stats.guardColor,
+			Enum.Material.Metal
 		)
 	end
+
+	if stats.gemColor then
+		-- A jewel on each face of the guard.
+		for _, face in { -1, 1 } do
+			local gem = ball(
+				`Gem{if face < 0 then "Front" else "Back"}`,
+				0.32,
+				CFrame.new(face * 0.15, 0, guardZ),
+				stats.gemColor,
+				Enum.Material.Neon
+			)
+			gem.Transparency = 0.05
+		end
+	end
+
+	---------------------------------------------------------------- blade
+
+	-- Ricasso: the short blunt stub where the blade meets the guard.
+	piece(
+		"Ricasso",
+		"Part",
+		Vector3.new(0.2, BLADE_WIDTH * 0.8, 0.3),
+		CFrame.new(0, 0, bladeStart + 0.05),
+		stats.bladeColor,
+		stats.bladeMaterial
+	)
+
+	-- Edges: the wide, thin plate. This is what catches the light.
+	local edges = piece(
+		"BladeEdges",
+		"Part",
+		Vector3.new(0.1, BLADE_WIDTH, BLADE_LENGTH),
+		CFrame.new(0, 0, bladeStart - BLADE_LENGTH / 2),
+		stats.edgeColor,
+		stats.edgeMaterial
+	)
+	edges.Reflectance = stats.edgeReflectance
+
+	-- Spine: narrower and thicker, standing proud of both faces, ending short
+	-- of the point the way a fuller does.
+	piece(
+		"BladeSpine",
+		"Part",
+		Vector3.new(0.17, BLADE_WIDTH * 0.32, BLADE_LENGTH * 0.86),
+		CFrame.new(0, 0, bladeStart - BLADE_LENGTH * 0.43),
+		stats.bladeColor,
+		stats.bladeMaterial
+	)
+
+	-- Point: two wedges, mirrored across the blade's centre line. A WedgePart
+	-- is full height at its back (+Z) and comes to an edge at its front (-Z),
+	-- with a full bottom face. Laid with the bottom face on the centre line
+	-- and the front pointing down the blade, each one is half of a triangular
+	-- point; the second is the first turned half a revolution about the
+	-- blade's axis.
+	local tipZ = bladeEnd - TIP_LENGTH / 2
+	for _, turn in { 0, math.pi } do
+		local half = piece(
+			if turn == 0 then "TipUpper" else "TipLower",
+			"WedgePart",
+			Vector3.new(0.1, BLADE_WIDTH / 2, TIP_LENGTH),
+			CFrame.Angles(0, 0, turn) * CFrame.new(0, BLADE_WIDTH / 4, tipZ),
+			stats.edgeColor,
+			stats.edgeMaterial
+		)
+		half.Reflectance = stats.edgeReflectance
+	end
+
+	---------------------------------------------------------------- effects
 
 	if stats.chips then
-		-- Pale breaks along the cutting edge.
-		local chipSpots = { { -2.4, 0.34 }, { -3.7, -0.34 }, { -4.9, 0.3 } }
+		-- Pale breaks along both cutting edges.
+		local chipSpots = { { 0.22, 1 }, { 0.48, -1 }, { 0.71, 1 }, { 0.86, -1 } }
 		for index, spot in chipSpots do
-			local chip = piece(
+			local z = bladeStart - BLADE_LENGTH * spot[1]
+			piece(
 				`Chip{index}`,
-				Vector3.new(0.19, 0.3, 0.62),
-				CFrame.new(0, spot[2], spot[1]) * CFrame.Angles(math.rad(14 * index), 0, 0),
-				stats.gripBandColor
+				"Part",
+				Vector3.new(0.12, 0.17, 0.42),
+				CFrame.new(0, spot[2] * (BLADE_WIDTH / 2 - 0.06), z)
+					* CFrame.Angles(math.rad(18 * spot[2]), 0, 0),
+				stats.gripBandColor,
+				Enum.Material.SmoothPlastic
 			)
-			chip.Material = Enum.Material.SmoothPlastic
 		end
+
+		local wisps = Instance.new("ParticleEmitter")
+		wisps.Name = "VoidWisps"
+		wisps.Rate = 9
+		wisps.Lifetime = NumberRange.new(0.6, 1.1)
+		wisps.Speed = NumberRange.new(0.4, 1)
+		wisps.SpreadAngle = Vector2.new(180, 180)
+		wisps.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.35),
+			NumberSequenceKeypoint.new(1, 0),
+		})
+		wisps.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.2),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		wisps.Color = ColorSequence.new(Color3.fromRGB(90, 40, 170), Color3.fromRGB(10, 6, 20))
+		wisps.LightEmission = 0.3
+		wisps.Parent = edges
 	end
 
 	if stats.flames then
 		local fire = Instance.new("Fire")
-		fire.Heat = 9
-		fire.Size = 4
+		fire.Heat = 7
+		fire.Size = 3
 		fire.Color = Color3.fromRGB(255, 142, 48)
 		fire.SecondaryColor = Color3.fromRGB(128, 22, 10)
-		fire.Parent = blade
+		fire.Parent = edges
+
+		local embers = Instance.new("ParticleEmitter")
+		embers.Name = "Embers"
+		embers.Rate = 14
+		embers.Lifetime = NumberRange.new(0.5, 1.2)
+		embers.Speed = NumberRange.new(1.5, 3)
+		embers.SpreadAngle = Vector2.new(25, 25)
+		embers.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.16),
+			NumberSequenceKeypoint.new(1, 0),
+		})
+		embers.Color = ColorSequence.new(Color3.fromRGB(255, 200, 80), Color3.fromRGB(255, 70, 20))
+		embers.LightEmission = 1
+		embers.Acceleration = Vector3.new(0, 4, 0)
+		embers.Parent = edges
 	end
 
 	if stats.glowColor then
 		local light = Instance.new("PointLight")
 		light.Color = stats.glowColor
 		light.Brightness = 2.5
-		light.Range = 14
-		light.Parent = blade
+		light.Range = 12
+		light.Parent = edges
 	end
 
 	local sounds: { [string]: string } = {

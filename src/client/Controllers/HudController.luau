@@ -259,7 +259,7 @@ local function buildShop(gui: ScreenGui)
 		icon.Position = UDim2.new(0, 8, 0.5, 0)
 		icon.Size = UDim2.new(0.22, 0, 0.84, 0)
 		icon.Parent = button
-		drawSword(icon, stats.bladeColor, stats.guardColor, stats.gripColor, stats.glowColor)
+		drawSword(icon, stats.edgeColor, stats.guardColor, stats.gripColor, stats.glowColor)
 
 		local name = label("Name", button)
 		name.AnchorPoint = Vector2.new(0, 0)

@@ -33,17 +33,23 @@ export type SwordStats = {
 
 	-- Appearance. The sword model is assembled from parts at runtime, so
 	-- these drive both the 3D weapon and its icon in the shop.
+	-- The blade is two layers: a wide thin plate for the cutting edges, and a
+	-- narrower thicker spine down the middle. Different colours on the two is
+	-- what makes it read as a forged blade rather than a flat slab.
+	edgeColor: Color3,
+	edgeMaterial: Enum.Material,
+	edgeReflectance: number,
 	bladeColor: Color3,
 	bladeMaterial: Enum.Material,
-	-- Colour of the fuller, the groove running down the blade.
-	accentColor: Color3,
 	guardColor: Color3,
 	gripColor: Color3,
 	gripBandColor: Color3,
+	-- A jewel set in the middle of the crossguard; nil for none.
+	gemColor: Color3?,
 	glowColor: Color3?,
-	-- Fire sword: flames along the blade.
+	-- Fire sword: flames and embers along the blade.
 	flames: boolean?,
-	-- Void sword: pale chips broken out of the cutting edge.
+	-- Void sword: pale chips broken out of the cutting edge, and dark wisps.
 	chips: boolean?,
 }
 
@@ -71,12 +77,15 @@ return table.freeze({
 			lungeCooldown = 1.1,
 			hitboxSize = Vector3.new(4, 5, 7),
 			hitboxReach = 3.5,
-			bladeColor = Color3.fromRGB(201, 205, 214),
+			edgeColor = Color3.fromRGB(226, 230, 238),
+			edgeMaterial = Enum.Material.Metal,
+			edgeReflectance = 0.25,
+			bladeColor = Color3.fromRGB(150, 156, 168),
 			bladeMaterial = Enum.Material.Metal,
-			accentColor = Color3.fromRGB(154, 159, 170),
-			guardColor = Color3.fromRGB(238, 186, 44),
-			gripColor = Color3.fromRGB(52, 55, 64),
-			gripBandColor = Color3.fromRGB(214, 218, 226),
+			guardColor = Color3.fromRGB(232, 182, 48),
+			gripColor = Color3.fromRGB(58, 40, 30),
+			gripBandColor = Color3.fromRGB(232, 182, 48),
+			gemColor = nil,
 			glowColor = nil,
 		}),
 		sword({
@@ -92,13 +101,16 @@ return table.freeze({
 			hitboxReach = 3.75,
 			burnDamagePerSecond = 6,
 			burnDuration = 4,
-			bladeColor = Color3.fromRGB(116, 24, 24),
+			edgeColor = Color3.fromRGB(255, 104, 36),
+			edgeMaterial = Enum.Material.Neon,
+			edgeReflectance = 0,
+			bladeColor = Color3.fromRGB(92, 18, 16),
 			bladeMaterial = Enum.Material.Metal,
-			accentColor = Color3.fromRGB(196, 44, 32),
-			guardColor = Color3.fromRGB(148, 28, 28),
-			gripColor = Color3.fromRGB(48, 14, 14),
-			gripBandColor = Color3.fromRGB(104, 22, 22),
-			glowColor = Color3.fromRGB(226, 72, 36),
+			guardColor = Color3.fromRGB(70, 22, 18),
+			gripColor = Color3.fromRGB(36, 14, 12),
+			gripBandColor = Color3.fromRGB(176, 40, 30),
+			gemColor = Color3.fromRGB(255, 150, 40),
+			glowColor = Color3.fromRGB(255, 96, 32),
 			flames = true,
 		}),
 		sword({
@@ -113,13 +125,16 @@ return table.freeze({
 			hitboxSize = Vector3.new(4, 5, 9.5),
 			hitboxReach = 4.75,
 			lifesteal = 0.35,
-			bladeColor = Color3.fromRGB(24, 24, 28),
+			edgeColor = Color3.fromRGB(44, 42, 54),
+			edgeMaterial = Enum.Material.Metal,
+			edgeReflectance = 0.15,
+			bladeColor = Color3.fromRGB(14, 14, 18),
 			bladeMaterial = Enum.Material.Metal,
-			accentColor = Color3.fromRGB(58, 58, 66),
-			guardColor = Color3.fromRGB(18, 18, 22),
-			gripColor = Color3.fromRGB(30, 30, 36),
-			gripBandColor = Color3.fromRGB(236, 238, 245),
-			glowColor = nil,
+			guardColor = Color3.fromRGB(22, 22, 28),
+			gripColor = Color3.fromRGB(26, 26, 32),
+			gripBandColor = Color3.fromRGB(200, 204, 218),
+			gemColor = Color3.fromRGB(168, 96, 255),
+			glowColor = Color3.fromRGB(120, 60, 210),
 			chips = true,
 		}),
 	}) :: { SwordStats },
@@ -140,7 +155,7 @@ return table.freeze({
 		GENERATE_PLACEHOLDER = true,
 		CENTER = Vector3.new(0, 500, 0),
 		-- Centre to wall. The floor is twice this across.
-		RADIUS = 100,
+		RADIUS = 150,
 		-- Solid wall around the rim. The glass roof springs from the top of
 		-- it, so raising this lifts the dome too.
 		WALL_HEIGHT = 15,
@@ -150,8 +165,8 @@ return table.freeze({
 		-- Roof density. Panels are generated per rib/segment cell, so these
 		-- also set how smooth the glass looks. Part count is roughly
 		-- ribs x segments x 2.
-		DOME_RIBS = 20,
-		DOME_SEGMENTS = 8,
+		DOME_RIBS = 24,
+		DOME_SEGMENTS = 9,
 	}),
 
 	-- Time is earned every second you are alive, anywhere. Out on the floor
@@ -160,10 +175,53 @@ return table.freeze({
 	TIME = table.freeze({
 		PER_SECOND = 1,
 		RINGS = table.freeze({
-			table.freeze({ radius = 50, multiplier = 1, color = Color3.fromRGB(236, 242, 250) }),
-			table.freeze({ radius = 75, multiplier = 2, color = Color3.fromRGB(46, 140, 70) }),
-			table.freeze({ radius = 100, multiplier = 3, color = Color3.fromRGB(168, 36, 44) }),
+			table.freeze({ radius = 75, multiplier = 1, color = Color3.fromRGB(236, 242, 250) }),
+			table.freeze({ radius = 112, multiplier = 2, color = Color3.fromRGB(46, 140, 70) }),
+			table.freeze({ radius = 150, multiplier = 3, color = Color3.fromRGB(168, 36, 44) }),
 		}) :: { { radius: number, multiplier: number, color: Color3 } },
+	}),
+
+	-- Rare wings that turn up somewhere on the arena floor. Walk up and collect
+	-- them and they sit on your back for the rest of the session, through
+	-- deaths. Cosmetic only.
+	WINGS = table.freeze({
+		-- Seconds between rolls, and the chance each roll produces a pickup.
+		-- Only one pickup exists at a time.
+		ROLL_INTERVAL = 45,
+		ROLL_CHANCE = 0.6,
+		-- An uncollected pickup vanishes after this long.
+		PICKUP_LIFETIME = 75,
+		-- Tip to tip, in studs.
+		SPAN = 6,
+		-- `weight` is relative odds once a roll succeeds: Red turns up three
+		-- times as often as Golden.
+		KINDS = table.freeze({
+			table.freeze({
+				id = "Red",
+				displayName = "Red Wings",
+				rarity = "RARE",
+				weight = 3,
+				color = Color3.fromRGB(214, 34, 48),
+				tipColor = Color3.fromRGB(255, 120, 110),
+			}),
+			table.freeze({
+				id = "Golden",
+				displayName = "Golden Wings",
+				rarity = "LEGENDARY",
+				weight = 1,
+				color = Color3.fromRGB(240, 176, 40),
+				tipColor = Color3.fromRGB(255, 236, 150),
+			}),
+		}) :: {
+			{
+				id: string,
+				displayName: string,
+				rarity: string,
+				weight: number,
+				color: Color3,
+				tipColor: Color3,
+			}
+		},
 	}),
 
 	WORLD = table.freeze({

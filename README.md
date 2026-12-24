@@ -32,8 +32,15 @@ player drops straight into the dome, armed.
   longer cooldown. It hits where you stand; it does not move you.
 - **Time** is your currency, shown at the top of the screen. You earn 1 for
   every second you are alive, anywhere. Out on the floor the band you stand
-  in multiplies it — **2x** past 50 studs (green), **3x** past 75 (red) — so
-  the further you go from safety, the faster it comes in.
+  in multiplies it — **2x** past 75 studs (green), **3x** past 112 (red) —
+  so the further you go from safety, the faster it comes in.
+- **Wings** turn up rarely somewhere on the floor, glowing, with their name
+  hovering over them and a ring of light beneath. Walk up and hold the prompt
+  to collect them. **Red Wings** are rare; **Golden Wings** are legendary and
+  turn up a third as often. They sit on your back, about 6 studs tip to tip,
+  for the rest of the session — through deaths — and everyone sees an
+  announcement when a pair appears and when someone claims them. Cosmetic
+  only.
 - Buy swords two ways: the **SWORDS** tab on the right edge of the screen, or
   by walking up to the podium holding it on the plaza and pressing the prompt.
   Both go through the same server-side check. Purchases last for the session.
@@ -47,9 +54,9 @@ player drops straight into the dome, armed.
 
 | Sword | Cost | Slash | Heavy | Cooldown | Look | Effect |
 | --- | --- | --- | --- | --- | --- | --- |
-| Regular | free | 25 | 50 | 0.50s | Silver blade, gold crossguard, wrapped grip | — |
-| Fire | 500 | 38 | 70 | 0.60s | Dark red blade wreathed in flame | Burns the target: 6 damage/sec for 4s |
-| Void | 1.5k | 34 | 66 | 0.35s | Black blade with pale chips broken from the edge | Longest reach, heals you for 35% of damage dealt |
+| Regular | free | 25 | 50 | 0.50s | Polished silver edges, steel spine, gold guard and pommel | — |
+| Fire | 500 | 38 | 70 | 0.60s | Glowing orange edges over a dark red spine, in flames, amber jewel | Burns the target: 6 damage/sec for 4s |
+| Void | 1.5k | 34 | 66 | 0.35s | Near-black blade with pale chips, dark wisps, violet jewel | Longest reach, heals you for 35% of damage dealt |
 
 Burn refreshes rather than stacks, and a burn kill is credited to whoever lit
 the fire.
@@ -74,6 +81,7 @@ returns a table with `init` and/or `start`.
 | `server/Systems/SwordService` | Builds swords and plaza podiums, validates swings, hit detection, damage, effects, purchases, kill credit |
 | `server/Systems/TimeService` | Owns the time balance: earning, ring multipliers, spending, the alive timer |
 | `server/Systems/ArenaService` | Generates the arena, wall, roof, plaza and decorations; owns the spawn and the safe-zone test |
+| `server/Systems/WingService` | Rolls rare wing pickups onto the floor, handles collecting them, keeps them on through respawns |
 | `server/Systems/StatsService` | Session-only leaderstats (Kills, Time) |
 | `client/Controllers/SwordController` | Mouse input, swing animation and sound, hit feedback |
 | `client/Controllers/HudController` | Alive timer, time balance, sword shop, kill feed |
@@ -109,12 +117,12 @@ second; dome size and density; spawn protection.
 The dome and the sword models are generated in code so the game is playable
 before you build anything.
 
-- **The arena** has a 100-stud radius (200 across) with a solid 15-stud ice
+- **The arena** has a 150-stud radius (300 across) with a solid 15-stud ice
   wall around the rim, and a glass roof springing from the top of it: one
   flat pane per lattice cell, since Roblox has no curved surface. The glass is
   solid, so there is no way out over the top either. `DOME_RIBS` and
   `DOME_SEGMENTS` set how smooth the roof looks. The whole place comes to
-  about 680 anchored parts.
+  about 810 anchored parts.
 - **The Christmas dressing** — trees, candy canes, presents, fairy lights and
   the snowfall emitter — is all in `buildDecorations()` and
   `buildTree()`/`buildGift()`/`buildCandyCane()`. Delete the call to drop the
@@ -127,12 +135,18 @@ before you build anything.
   goes; anything in the `Arena` folder is left alone.
 - **Your own arena**: build it, name the model `Arena`, give it its own
   `SpawnLocation`, and set `ARENA.GENERATE_PLACEHOLDER = false`.
-- **The swords** are assembled from about fifteen welded parts each — grip,
-  wrap bands, pommel, crossguard with angled wings, ricasso, blade, fuller and
-  a three-step tapered tip — so they need no uploaded meshes. The `Handle`
-  *is* the grip, which is why `tool.Grip` is near-identity. To use a real
-  model, replace the lot with a `MeshPart` named `Handle`; nothing else in the
-  file cares how the sword is shaped. Expect to nudge `tool.Grip` either way.
+- **The swords** are assembled from welded parts, so they need no uploaded
+  meshes: a round wrapped grip, ball pommel, straight crossguard with ball
+  ends, and a two-layer blade — a wide thin plate for the edges and a narrower
+  thicker spine down the middle — finished with a point made of two mirrored
+  WedgeParts. The paid swords add a jewel in the guard and particles. The
+  `Handle` is an invisible core in the middle of the grip, which is why
+  `tool.Grip` only has to stand the sword upright. To use a real model,
+  replace the lot with a `MeshPart` named `Handle`; nothing else in the file
+  cares how the sword is shaped.
+- **The wings** are built the same way in `WingService.buildWings()`: five
+  neon feathers a side, fanned from the shoulder and swept back, with bright
+  tips. `WINGS.SPAN` sets their size; the odds and timings are beside it.
 - **Sounds and animations**: the IDs in `Config.ASSETS` are the classic Roblox
   sword assets, and all are optional — if one fails to load the game still
   plays, just without that sound or pose.
@@ -172,7 +186,10 @@ lune run tools/smoke.luau smoke.rbxl client
 The server run starts from a workspace that looks like a fresh *File → New →
 Baseplate* place, then checks that the default baseplate and spawn are gone,
 Terrain is untouched, the arena and podiums exist, and the spawn pad is solid
-and flush with the deck.
+and flush with the deck. It then spawns a wing pickup, puts wings on a
+stand-in player and measures their span, and gives that player a sword and
+checks its parts. What it cannot do is render anything — it proves the
+models are built as intended, not that they look right.
 
 ## Known rough edges
 

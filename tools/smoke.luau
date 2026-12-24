@@ -62,6 +62,9 @@ roblox.implementMethod("RunService", "IsServer", function() return not runClient
 roblox.implementMethod("RunService", "IsStudio", function() return true end)
 roblox.implementMethod("Players", "GetPlayers", function() return {} end)
 roblox.implementMethod("Humanoid", "EquipTool", function() end)
+for _, method in { "FireAllClients", "FireClient", "FireServer" } do
+	roblox.implementMethod("RemoteEvent", method, function() end)
+end
 roblox.implementMethod("Instance", "GetAttributeChangedSignal", function() return signal() end)
 roblox.implementMethod("TweenService", "Create", function()
 	return { Play = function() end, Completed = signal() }
@@ -123,7 +126,8 @@ local function environment(scriptInstance)
 		UDim = roblox.UDim, UDim2 = roblox.UDim2,
 		Enum = roblox.Enum,
 		NumberSequence = roblox.NumberSequence, NumberRange = roblox.NumberRange,
-		ColorSequence = roblox.ColorSequence,
+		NumberSequenceKeypoint = roblox.NumberSequenceKeypoint,
+		ColorSequence = roblox.ColorSequence, ColorSequenceKeypoint = roblox.ColorSequenceKeypoint,
 		TweenInfo = { new = function() return {} end },
 		task = taskLib,
 		warn = function(...) print("[warn]", ...) end,
@@ -160,6 +164,9 @@ local function step(label: string, fn)
 	end
 end
 
+local systems = {}
+
+local function main()
 local Shared = game:GetService("ReplicatedStorage"):FindFirstChild("Shared")
 local Remotes = requireModule(Shared:FindFirstChild("Remotes"))
 
@@ -189,16 +196,18 @@ else
 	local Systems = game:GetService("ServerScriptService"):FindFirstChild("Server"):FindFirstChild("Systems")
 	step("Remotes.build()", function() Remotes.build() end)
 
-	local systems = {}
-	for _, name in { "StatsService", "ArenaService", "TimeService", "SwordService" } do
+	local names = { "StatsService", "ArenaService", "TimeService", "SwordService", "WingService" }
+	for _, name in names do
 		step(`require {name}`, function() systems[name] = requireModule(Systems:FindFirstChild(name)) end)
 	end
-	for _, name in { "StatsService", "ArenaService", "TimeService", "SwordService" } do
+	for _, name in names do
 		if systems[name] and systems[name].init then
 			step(`{name}.init()`, function() systems[name].init() end)
 		end
 	end
-	for _, name in { "ArenaService", "SwordService" } do
+	-- TimeService.start() is an endless loop, so it is left out. WingService
+	-- starts its loop in a task that waits first, which is harmless here.
+	for _, name in { "ArenaService", "SwordService", "WingService" } do
 		if systems[name] and systems[name].start then
 			step(`{name}.start()`, function() systems[name].start() end)
 		end
@@ -240,6 +249,97 @@ else
 		for _, c in arena:GetChildren() do if c.Name:match("Podium$") then podiums += 1 end end
 		print(`  sword podiums:              {podiums}`)
 	end
+end
+
+if not runClient and workspace:FindFirstChild("Arena") then
+	print("== swords and wings ==")
+
+	-- A stand-in player with an R15-ish character, so the code that dresses a
+	-- real character can run.
+	local player = Instance.new("Player")
+	local backpack = Instance.new("Backpack")
+	backpack.Parent = player
+	local character = Instance.new("Model")
+	character.Name = "TestCharacter"
+	for _, partName in { "HumanoidRootPart", "UpperTorso" } do
+		local part = Instance.new("Part")
+		part.Name = partName
+		part.Size = roblox.Vector3.new(2, 2, 1)
+		part.CFrame = roblox.CFrame.new(0, 505, 0)
+		part.Parent = character
+	end
+	Instance.new("Humanoid").Parent = character
+	character.Parent = workspace
+	local okChar, errChar = pcall(function() (player :: any).Character = character end)
+	if not okChar then print("  harness: could not set Character:", errChar) end
+
+	-- Bounding extent of every box in `model`, measured along the X axis of
+	-- `frame`.
+	local function spanAlongX(model, frame)
+		local low, high = math.huge, -math.huge
+		for _, d in model:GetDescendants() do
+			if d:IsA("BasePart") and d.Transparency < 1 then
+				local half = d.Size / 2
+				for _, sx in { -1, 1 } do for _, sy in { -1, 1 } do for _, sz in { -1, 1 } do
+					local corner = d.CFrame * roblox.Vector3.new(half.X * sx, half.Y * sy, half.Z * sz)
+					local x = frame:PointToObjectSpace(corner).X
+					low = math.min(low, x)
+					high = math.max(high, x)
+				end end end
+			end
+		end
+		return high - low
+	end
+
+	local wings = systems.WingService
+	step("spawn a Golden Wings pickup", function()
+		local pickup = wings.spawnPickup("Golden")
+		assert(pickup, "spawnPickup returned nil")
+		assert(pickup:FindFirstChild("Collect", true), "pickup has no ProximityPrompt")
+		local spot = pickup.PrimaryPart.CFrame.Position
+		local arena = workspace:FindFirstChild("Arena")
+		print(`  info  pickup at ({math.floor(spot.X)}, {math.floor(spot.Y)}, {math.floor(spot.Z)})`)
+	end)
+	step("second pickup refused while one exists", function()
+		assert(wings.spawnPickup("Red") == nil, "a second pickup was allowed")
+	end)
+	step("put Red Wings on a player", function()
+		wings.giveWings(player, "Red")
+		local worn = character:FindFirstChild("Wings")
+		assert(worn, "no Wings model on the character")
+		local count = 0
+		for _, d in worn:GetDescendants() do if d:IsA("BasePart") then count += 1 end end
+		local torso = character:FindFirstChild("UpperTorso")
+		local span = spanAlongX(worn, torso.CFrame)
+		print(`  info  {count} wing parts, span {string.format("%.2f", span)} studs`)
+		assert(span > 5.2 and span < 7.2, `wing span {span} is not about 6 studs`)
+	end)
+
+	step("give the player a sword", function()
+		systems.SwordService.giveSword(player)
+		local tool = backpack:FindFirstChild("Sword") or character:FindFirstChild("Sword")
+		assert(tool, "no Sword tool")
+		local parts, wingParts = 0, 0
+		for _, d in tool:GetDescendants() do
+			if d:IsA("BasePart") then parts += 1 end
+			if d.Name:match("^GuardWing") then wingParts += 1 end
+		end
+		assert(wingParts == 0, "sword still has GuardWing parts")
+		for _, needed in { "Crossguard", "GuardEndL", "GuardEndR", "BladeEdges", "BladeSpine", "TipUpper", "TipLower", "Pommel" } do
+			assert(tool:FindFirstChild(needed), `sword is missing {needed}`)
+		end
+		print(`  info  sword has {parts} parts, no crossguard wings`)
+	end)
+end
+
+end
+
+-- Systems start background loops, so an error escaping main() must still end
+-- the process rather than leave Lune waiting on them forever.
+local ok, err = pcall(main)
+if not ok then
+	failures += 1
+	print(`  FAIL  harness error: {err}`)
 end
 
 print(if failures == 0 then "RESULT: all steps passed" else `RESULT: {failures} step(s) failed`)

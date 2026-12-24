@@ -655,6 +655,27 @@ function ArenaService.podiumCFrames(count: number): { CFrame }
 	return spots
 end
 
+-- World Y of the walkable floor.
+function ArenaService.floorTop(): number
+	return FLOOR_TOP
+end
+
+-- A random point on the open floor between the plaza and the wall, at floor
+-- height. Uniform by area -- picking the radius directly would bunch points
+-- up near the middle.
+function ArenaService.randomOpenSpot(margin: number): Vector3
+	local inner = ARENA.PLAZA_RADIUS + margin
+	local outer = ARENA.RADIUS - margin
+	local radius = math.sqrt(math.random() * (outer * outer - inner * inner) + inner * inner)
+	local angle = math.random() * math.pi * 2
+
+	return Vector3.new(
+		ARENA.CENTER.X + math.cos(angle) * radius,
+		FLOOR_TOP,
+		ARENA.CENTER.Z + math.sin(angle) * radius
+	)
+end
+
 function ArenaService.arenaFolder(): Instance?
 	return workspace:FindFirstChild("Arena")
 end
