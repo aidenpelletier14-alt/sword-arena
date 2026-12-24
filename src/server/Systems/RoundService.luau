@@ -69,8 +69,9 @@ local function eligiblePlayers(): { Player }
 	return list
 end
 
--- Holds in the lobby until enough people are present. Returns once the player
--- count is high enough to start counting down.
+-- Holds in the lobby until enough people are present. With MIN_PLAYERS at 1
+-- this returns as soon as anyone is in the server, so the "waiting" phase is
+-- only ever seen by an empty server.
 local function waitForPlayers()
 	while #Players:GetPlayers() < ROUND.MIN_PLAYERS do
 		publish("Waiting", 0, #Players:GetPlayers())
@@ -143,9 +144,14 @@ local function runMatch()
 	local deadline = os.clock() + ROUND.MATCH_LENGTH
 	local alive = countAlive()
 
+	-- With a single fighter there is nobody to outlast, so the match runs the
+	-- full clock and ends only if they die. Checking `alive <= 1` here would
+	-- end a solo match on the first tick.
+	local solo = #participants < 2
+
 	while os.clock() < deadline do
 		alive = countAlive()
-		if alive <= 1 then
+		if alive == 0 or (not solo and alive <= 1) then
 			break
 		end
 		publish("Match", deadline - os.clock(), alive)

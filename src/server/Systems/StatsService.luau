@@ -35,6 +35,20 @@ function StatsService.addWin(player: Player)
 	bump(player, "Wins", 1)
 end
 
+-- Time is a running total owned by TimeService, so it is set rather than
+-- incremented; this just mirrors it onto the leaderboard.
+function StatsService.setTime(player: Player, value: number)
+	local folder = statsFor(player)
+	if not folder then
+		return
+	end
+
+	local stat = folder:FindFirstChild("Time")
+	if stat and stat:IsA("IntValue") then
+		stat.Value = math.floor(value)
+	end
+end
+
 local function setup(player: Player)
 	if statsFor(player) then
 		return
@@ -50,6 +64,10 @@ local function setup(player: Player)
 	local wins = Instance.new("IntValue")
 	wins.Name = "Wins"
 	wins.Parent = folder
+
+	local timeStat = Instance.new("IntValue")
+	timeStat.Name = "Time"
+	timeStat.Parent = folder
 
 	folder.Parent = player
 end

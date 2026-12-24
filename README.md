@@ -38,10 +38,25 @@ and syncs into Roblox Studio.
 
 ## How to play
 
-- Click to **slash** (25 damage).
-- Double-click to **lunge** (50 damage, leaps forward, longer cooldown).
+- Click to **slash**, double-click to **lunge** (more damage, leaps forward,
+  longer cooldown).
+- Pick a sword from the **OTHER SWORDS** panel on the right. Switching
+  mid-match swaps the blade in your hands immediately.
+- **Time** is the score: 1 per second alive inside the dome. Stand in the
+  orange ring for **2x** and the gold centre for **3x** — closer to the middle
+  pays more and hides you less.
 - Last fighter standing wins the round. Die and you respawn in the lobby as a
   spectator until the next match.
+- `MIN_PLAYERS` is 1, so you can test alone. A solo match runs the full clock
+  instead of ending instantly.
+
+### The swords
+
+| Sword | Slash | Lunge | Swing cooldown | Feel |
+| --- | --- | --- | --- | --- |
+| Regular | 25 | 50 | 0.50s | Balanced, 4 slashes to kill |
+| Fire | 34 | 65 | 0.75s | Heavy hitter, slower |
+| Void | 18 | 38 | 0.32s | Fast and long, hits softer |
 
 ## How it is put together
 
@@ -64,14 +79,18 @@ returns a table with `init` and/or `start`.
 | `server/Systems/SwordService` | Builds the sword, validates swings, runs hit detection, applies damage, credits kills |
 | `server/Systems/RoundService` | The match loop: intermission → fight → winner → lobby |
 | `server/Systems/ArenaService` | Generates the lobby and arena, holds spawn points, teleports players |
-| `server/Systems/StatsService` | Session-only leaderstats (Kills, Wins) |
+| `server/Systems/TimeService` | Awards time per second alive, applies ring multipliers |
+| `server/Systems/StatsService` | Session-only leaderstats (Kills, Wins, Time) |
 | `client/Controllers/SwordController` | Mouse input, swing animation and sound, hit feedback |
-| `client/Controllers/HudController` | Round timer, fighters-left counter, winner banner, kill feed |
+| `client/Controllers/HudController` | Time counter, round timer, winner banner, kill feed, sword panel |
 
 ### Why the client has no authority
 
-The client sends exactly one thing: `"Slash"` or `"Lunge"`. It does not send a
-target, a position, or a damage number. The server runs the hitbox itself
+The client sends two things: `"Slash"` or `"Lunge"`, and the id of a sword it
+would like. It does not send a target, a position, or a damage number, and the
+sword id is looked up in `Config.SWORDS` rather than trusted — an unknown id is
+dropped. Swing damage is read from the tool actually in the player's hand, not
+from whatever they last clicked in the menu. The server runs the hitbox itself
 (`workspace:GetPartBoundsInBox` in front of the attacker, plus a raycast so
 swings don't pass through walls), enforces the cooldowns, and checks the sword
 is really equipped.
@@ -96,6 +115,12 @@ playable before you build anything.
 - **Your own arena**: build it in Studio, name the model `Arena`, put parts
   named `ArenaSpawn` where fighters should start, and set
   `ARENA.GENERATE_PLACEHOLDER = false` in `Config.luau`.
+- **The dome** is a lattice of straight segments approximating a hemisphere,
+  since Roblox has no hollow-dome primitive. `DOME_RIBS`, `DOME_SEGMENTS` and
+  `DOME_RINGS` control how dense it is. It does not collide — an invisible
+  wall around the rim is what keeps fighters in.
+- **The lobby** reuses Roblox's own Baseplate, shrunk to
+  `LOBBY.BASEPLATE_SIZE`, rather than generating a second platform.
 - **Your own sword**: replace the parts in `SwordService.buildSword()` with a
   `MeshPart` handle. Keep it named `Handle`, and expect to nudge `tool.Grip`
   until the blade sits right in the hand.
@@ -128,4 +153,7 @@ CI runs the formatter and linter on every push and pull request.
   it can't be unit-tested as-is. Pulling the cooldown and hitbox maths into a
   pure module in `src/shared/` is the natural next step if you want TestEZ
   coverage.
-- Nothing is saved. Kills and Wins reset when a player leaves, by design.
+- Nothing is saved. Kills, Wins and Time reset when a player leaves, by design.
+- All three swords are free to select. Time accumulates but does not yet buy
+  anything — wiring Fire and Void to a time cost is a small change in
+  `SwordService.onSwordRequested()`.
