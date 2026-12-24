@@ -25,10 +25,18 @@ local function load(module: ModuleScript): any
 	return (require :: any)(module)
 end
 
+-- Each require is isolated. A stale or broken module -- most often one Rojo
+-- left behind after the source file was deleted -- then warns and is skipped,
+-- instead of throwing and taking every other system down with it.
 local loaded: { [string]: any } = {}
 for _, child in Systems:GetChildren() do
 	if child:IsA("ModuleScript") then
-		loaded[child.Name] = load(child)
+		local ok, result = pcall(load, child)
+		if ok and typeof(result) == "table" then
+			loaded[child.Name] = result
+		else
+			warn(`[SwordArena] could not load {child.Name}: {result}`)
+		end
 	end
 end
 

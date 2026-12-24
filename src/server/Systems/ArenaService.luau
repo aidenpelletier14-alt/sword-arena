@@ -7,10 +7,12 @@
 -- false once you have your own arena model; the rest keeps working as long as
 -- that model contains parts named "ArenaSpawn".
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
+local Character = require(Shared:WaitForChild("Util"):WaitForChild("Character"))
 
 local ARENA = Config.ARENA
 local WORLD = Config.WORLD
@@ -175,10 +177,16 @@ local function buildContainment(folder: Folder)
 		local from = ARENA.CENTER + Vector3.new(math.cos(a) * radius, 0, math.sin(a) * radius)
 		local to = ARENA.CENTER + Vector3.new(math.cos(b) * radius, 0, math.sin(b) * radius)
 
+		-- Tall enough to reach the dome shell, so the lattice is decoration
+		-- and this is what actually keeps everyone inside.
+		local height = radius
 		local wall = makePart(
 			`ArenaWall{step}`,
-			Vector3.new(1, 18, (to - from).Magnitude + 1),
-			CFrame.lookAt((from + to) / 2 + Vector3.new(0, 9, 0), to + Vector3.new(0, 9, 0)),
+			Vector3.new(1, height, (to - from).Magnitude + 1),
+			CFrame.lookAt(
+				(from + to) / 2 + Vector3.new(0, height / 2, 0),
+				to + Vector3.new(0, height / 2, 0)
+			),
 			folder
 		)
 		wall.Transparency = 1
@@ -236,10 +244,51 @@ local function buildArena(): Folder
 	return folder
 end
 
+-- Where a life should begin: the middle of the dome, with a little scatter so
+-- two people respawning together do not land inside each other.
+function ArenaService.spawnCFrame(): CFrame
+	local scatter = Vector3.new(math.random(-6, 6), 0, math.random(-6, 6))
+	return CFrame.new(ARENA.CENTER + Vector3.new(0, 6, 0) + scatter)
+end
+
 -- Horizontal distance from the arena centre, used for the scoring rings.
 function ArenaService.distanceFromCenter(position: Vector3): number
 	local flat = Vector3.new(position.X - ARENA.CENTER.X, 0, position.Z - ARENA.CENTER.Z)
 	return flat.Magnitude
+end
+
+-- Roblox can place a character before our SpawnLocation exists -- on the very
+-- first join, or if someone deletes it -- which would drop the player into
+-- empty sky, since there is no baseplate. Rather than trust spawn placement,
+-- every new character is checked and moved if it is not inside the dome.
+local function placeInArena(character: Model)
+	local rig = Character.rig(character)
+	if not rig then
+		return
+	end
+
+	local position = rig.root.Position
+	local outside = ArenaService.distanceFromCenter(position) > ARENA.RADIUS
+		or math.abs(position.Y - ARENA.CENTER.Y) > ARENA.RADIUS
+
+	if outside then
+		character:PivotTo(ArenaService.spawnCFrame())
+		rig.root.AssemblyLinearVelocity = Vector3.zero
+	end
+end
+
+function ArenaService.start()
+	local function track(player: Player)
+		player.CharacterAdded:Connect(placeInArena)
+		if player.Character then
+			placeInArena(player.Character)
+		end
+	end
+
+	for _, player in Players:GetPlayers() do
+		track(player)
+	end
+	Players.PlayerAdded:Connect(track)
 end
 
 function ArenaService.init()

@@ -32,10 +32,20 @@ export type SwordStats = {
 	-- Lifesteal: fraction of damage dealt returned to the attacker.
 	lifesteal: number?,
 
+	-- Appearance. The sword model is assembled from parts at runtime, so
+	-- these drive both the 3D weapon and its icon in the shop.
 	bladeColor: Color3,
 	bladeMaterial: Enum.Material,
+	-- Colour of the fuller, the groove running down the blade.
+	accentColor: Color3,
 	guardColor: Color3,
+	gripColor: Color3,
+	gripBandColor: Color3,
 	glowColor: Color3?,
+	-- Fire sword: flames along the blade.
+	flames: boolean?,
+	-- Void sword: pale chips broken out of the cutting edge.
+	chips: boolean?,
 }
 
 local function sword(stats: SwordStats): SwordStats
@@ -63,9 +73,12 @@ return table.freeze({
 			hitboxSize = Vector3.new(4, 5, 7),
 			hitboxReach = 3.5,
 			lungeVelocity = 60,
-			bladeColor = Color3.fromRGB(196, 201, 212),
+			bladeColor = Color3.fromRGB(201, 205, 214),
 			bladeMaterial = Enum.Material.Metal,
-			guardColor = Color3.fromRGB(122, 96, 52),
+			accentColor = Color3.fromRGB(154, 159, 170),
+			guardColor = Color3.fromRGB(238, 186, 44),
+			gripColor = Color3.fromRGB(52, 55, 64),
+			gripBandColor = Color3.fromRGB(214, 218, 226),
 			glowColor = nil,
 		}),
 		sword({
@@ -82,10 +95,14 @@ return table.freeze({
 			lungeVelocity = 58,
 			burnDamagePerSecond = 6,
 			burnDuration = 4,
-			bladeColor = Color3.fromRGB(255, 122, 40),
-			bladeMaterial = Enum.Material.Neon,
-			guardColor = Color3.fromRGB(78, 34, 14),
-			glowColor = Color3.fromRGB(255, 130, 45),
+			bladeColor = Color3.fromRGB(116, 24, 24),
+			bladeMaterial = Enum.Material.Metal,
+			accentColor = Color3.fromRGB(196, 44, 32),
+			guardColor = Color3.fromRGB(148, 28, 28),
+			gripColor = Color3.fromRGB(48, 14, 14),
+			gripBandColor = Color3.fromRGB(104, 22, 22),
+			glowColor = Color3.fromRGB(226, 72, 36),
+			flames = true,
 		}),
 		sword({
 			id = "Void",
@@ -100,10 +117,14 @@ return table.freeze({
 			hitboxReach = 4.75,
 			lungeVelocity = 78,
 			lifesteal = 0.35,
-			bladeColor = Color3.fromRGB(158, 76, 240),
-			bladeMaterial = Enum.Material.Neon,
-			guardColor = Color3.fromRGB(32, 18, 52),
-			glowColor = Color3.fromRGB(145, 62, 235),
+			bladeColor = Color3.fromRGB(24, 24, 28),
+			bladeMaterial = Enum.Material.Metal,
+			accentColor = Color3.fromRGB(58, 58, 66),
+			guardColor = Color3.fromRGB(18, 18, 22),
+			gripColor = Color3.fromRGB(30, 30, 36),
+			gripBandColor = Color3.fromRGB(236, 238, 245),
+			glowColor = nil,
+			chips = true,
 		}),
 	}) :: { SwordStats },
 
@@ -124,11 +145,10 @@ return table.freeze({
 		-- High in the sky, so the dome is the whole world and there is
 		-- nothing visible beneath it.
 		CENTER = Vector3.new(0, 500, 0),
-		RADIUS = 60,
-		SPAWN_COUNT = 12,
-		DOME_RIBS = 16,
-		DOME_SEGMENTS = 9,
-		DOME_RINGS = 4,
+		RADIUS = 95,
+		DOME_RIBS = 22,
+		DOME_SEGMENTS = 11,
+		DOME_RINGS = 6,
 	}),
 
 	-- Concentric scoring zones on the arena floor, measured from the centre.
@@ -136,8 +156,8 @@ return table.freeze({
 	TIME = table.freeze({
 		PER_SECOND = 1,
 		RINGS = table.freeze({
-			table.freeze({ radius = 14, multiplier = 3, color = Color3.fromRGB(255, 203, 72) }),
-			table.freeze({ radius = 30, multiplier = 2, color = Color3.fromRGB(236, 131, 56) }),
+			table.freeze({ radius = 20, multiplier = 3, color = Color3.fromRGB(255, 203, 72) }),
+			table.freeze({ radius = 46, multiplier = 2, color = Color3.fromRGB(236, 131, 56) }),
 		}) :: { { radius: number, multiplier: number, color: Color3 } },
 	}),
 

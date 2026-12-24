@@ -40,11 +40,11 @@ player drops straight into the dome, armed.
 
 ### The swords
 
-| Sword | Cost | Slash | Lunge | Cooldown | Effect |
-| --- | --- | --- | --- | --- | --- |
-| Regular | free | 25 | 50 | 0.50s | — |
-| Fire | 500 | 38 | 70 | 0.60s | Sets the target burning: 6 damage/sec for 4s |
-| Void | 1.5k | 34 | 66 | 0.35s | Longest reach, and heals you for 35% of damage dealt |
+| Sword | Cost | Slash | Lunge | Cooldown | Look | Effect |
+| --- | --- | --- | --- | --- | --- | --- |
+| Regular | free | 25 | 50 | 0.50s | Silver blade, gold crossguard, wrapped grip | — |
+| Fire | 500 | 38 | 70 | 0.60s | Dark red blade wreathed in flame | Burns the target: 6 damage/sec for 4s |
+| Void | 1.5k | 34 | 66 | 0.35s | Black blade with pale chips broken from the edge | Longest reach, heals you for 35% of damage dealt |
 
 Burn refreshes rather than stacks, and a burn kill is credited to whoever lit
 the fire.
@@ -104,10 +104,11 @@ second; dome size and density; spawn protection.
 The dome and the sword models are generated in code so the game is playable
 before you build anything.
 
-- **The dome** is a lattice of straight segments approximating a hemisphere,
-  since Roblox has no hollow-dome primitive. `DOME_RIBS`, `DOME_SEGMENTS` and
-  `DOME_RINGS` set how dense it is. It does not collide — an invisible wall
-  around the rim keeps fighters in.
+- **The dome** is 95 studs across, a lattice of straight segments
+  approximating a hemisphere since Roblox has no hollow-dome primitive.
+  `DOME_RIBS`, `DOME_SEGMENTS` and `DOME_RINGS` set how dense it is. The
+  lattice does not collide — an invisible wall as tall as the dome keeps
+  fighters inside.
 - **No baseplate.** Roblox's default Baseplate and SpawnLocation are deleted
   at startup and the dome floats at Y=500, so there is nothing underneath it.
   Set `WORLD.CLEAR_DEFAULT_BASEPLATE = false` to keep them. The baseplate is
@@ -115,8 +116,12 @@ before you build anything.
   goes; anything in the `Arena` folder is left alone.
 - **Your own arena**: build it, name the model `Arena`, give it its own
   `SpawnLocation`, and set `ARENA.GENERATE_PLACEHOLDER = false`.
-- **Your own swords**: replace the parts in `SwordService.buildSword()` with a
-  `MeshPart` handle. Keep it named `Handle`, and expect to nudge `tool.Grip`.
+- **The swords** are assembled from about fifteen welded parts each — grip,
+  wrap bands, pommel, crossguard with angled wings, ricasso, blade, fuller and
+  a three-step tapered tip — so they need no uploaded meshes. The `Handle`
+  *is* the grip, which is why `tool.Grip` is near-identity. To use a real
+  model, replace the lot with a `MeshPart` named `Handle`; nothing else in the
+  file cares how the sword is shaped. Expect to nudge `tool.Grip` either way.
 - **Sounds and animations**: the IDs in `Config.ASSETS` are the classic Roblox
   sword assets, and all are optional — if one fails to load the game still
   plays, just without that sound or pose.
@@ -144,3 +149,7 @@ CI runs both on every push and pull request.
   pure module in `src/shared/` is the natural next step for TestEZ coverage.
 - Spawn protection is a plain ForceField, so a player who never swings is
   invulnerable until they do.
+- Each module is required inside its own `pcall`, so a stale ModuleScript left
+  behind in Studio warns and is skipped rather than killing the whole server
+  script. If a system is missing in game, check the server Output for
+  `could not load`.

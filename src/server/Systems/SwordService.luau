@@ -123,53 +123,144 @@ end
 -- Tool construction
 --------------------------------------------------------------------------------
 
+-- The sword is assembled from parts at runtime so the game needs no uploaded
+-- meshes. Local axes: the blade runs along -Z, out of the fist. The Handle is
+-- the grip itself, which is why Tool.Grip is near-identity -- the hand closes
+-- where a hand actually would.
+--
+-- Swap the whole thing for a MeshPart named Handle when you have a model you
+-- like; nothing else in the file cares how the sword is shaped.
 local function buildSword(stats: SwordStats): Tool
 	local tool = Instance.new("Tool")
 	tool.Name = "Sword"
 	tool.ToolTip = `{stats.displayName} — click to slash, double-click to lunge`
 	tool.RequiresHandle = true
 	tool.CanBeDropped = false
-	-- Pushes the handle forward out of the fist. The blade runs along the
-	-- handle's local Z, so no rotation is needed. Nudge this if the grip
-	-- looks off on your rig.
-	tool.Grip = CFrame.new(0, 0, -2)
+	tool.Grip = CFrame.new(0, 0, 0.15)
 	tool:SetAttribute("SwordId", stats.id)
 
 	local handle = Instance.new("Part")
 	handle.Name = "Handle"
-	handle.Size = Vector3.new(0.2, 1, 5)
-	handle.Material = stats.bladeMaterial
-	handle.Color = stats.bladeColor
+	handle.Size = Vector3.new(0.36, 0.46, 1.7)
+	handle.Material = Enum.Material.SmoothPlastic
+	handle.Color = stats.gripColor
 	handle.CanCollide = false
 	handle.Massless = true
 	handle.TopSurface = Enum.SurfaceType.Smooth
 	handle.BottomSurface = Enum.SurfaceType.Smooth
 	handle.Parent = tool
 
-	local guard = Instance.new("Part")
-	guard.Name = "Guard"
-	guard.Size = Vector3.new(0.3, 2, 0.4)
+	-- Every other piece is positioned relative to the handle and welded. The
+	-- CFrame must be set before the WeldConstraint is enabled, or the weld
+	-- captures the wrong offset.
+	local function piece(name: string, size: Vector3, offset: CFrame, color: Color3): Part
+		local part = Instance.new("Part")
+		part.Name = name
+		part.Size = size
+		part.Color = color
+		part.Material = stats.bladeMaterial
+		part.CanCollide = false
+		part.Massless = true
+		part.TopSurface = Enum.SurfaceType.Smooth
+		part.BottomSurface = Enum.SurfaceType.Smooth
+		part.CFrame = handle.CFrame * offset
+		part.Parent = tool
+
+		local weld = Instance.new("WeldConstraint")
+		weld.Part0 = handle
+		weld.Part1 = part
+		weld.Parent = part
+
+		return part
+	end
+
+	-- Grip wrap: bands across the handle, like a bound leather hilt.
+	for index = -1, 1 do
+		local band = piece(
+			`GripBand{index + 2}`,
+			Vector3.new(0.42, 0.52, 0.13),
+			CFrame.new(0, 0, index * 0.45),
+			stats.gripBandColor
+		)
+		band.Material = Enum.Material.SmoothPlastic
+	end
+
+	local pommel =
+		piece("Pommel", Vector3.new(0.6, 0.6, 0.4), CFrame.new(0, 0, 0.95), stats.guardColor)
+	pommel.Shape = Enum.PartType.Ball
+	pommel.Material = Enum.Material.Metal
+
+	-- Crossguard, with the ends angled forward so it reads as curved rather
+	-- than as a plain bar.
+	local guard =
+		piece("Guard", Vector3.new(0.24, 2.3, 0.46), CFrame.new(0, 0, -0.98), stats.guardColor)
 	guard.Material = Enum.Material.Metal
-	guard.Color = stats.guardColor
-	guard.CanCollide = false
-	guard.Massless = true
-	guard.Parent = tool
 
-	-- Position first: a WeldConstraint captures the offset when it is enabled,
-	-- so moving the part afterwards would drag the weld with it.
-	guard.CFrame = handle.CFrame * CFrame.new(0, 0, 2.2)
+	for _, side in { -1, 1 } do
+		local wing = piece(
+			`GuardWing{if side < 0 then "L" else "R"}`,
+			Vector3.new(0.24, 0.62, 0.42),
+			CFrame.new(0, side * 1.08, -1.08) * CFrame.Angles(math.rad(side * -28), 0, 0),
+			stats.guardColor
+		)
+		wing.Material = Enum.Material.Metal
+	end
 
-	local weld = Instance.new("WeldConstraint")
-	weld.Part0 = handle
-	weld.Part1 = guard
-	weld.Parent = guard
+	-- Ricasso: the short unsharpened stub where the blade meets the guard.
+	piece("Ricasso", Vector3.new(0.2, 0.64, 0.5), CFrame.new(0, 0, -1.35), stats.bladeColor)
+
+	local blade =
+		piece("Blade", Vector3.new(0.17, 0.86, 4.5), CFrame.new(0, 0, -3.6), stats.bladeColor)
+
+	-- Fuller: the groove down the middle, set a hair proud so it is visible
+	-- against the blade rather than hidden inside it.
+	local fuller =
+		piece("Fuller", Vector3.new(0.19, 0.26, 4.0), CFrame.new(0, 0, -3.6), stats.accentColor)
+	fuller.Material = Enum.Material.Metal
+
+	-- Tip, tapered in three steps. Stacked boxes rather than a WedgePart:
+	-- a wedge's slope direction is easy to get wrong and impossible to check
+	-- without opening Studio, while this reads as a point from any angle.
+	local taper = { { 0.66, 0.34 }, { 0.44, 0.3 }, { 0.22, 0.26 } }
+	local tipZ = -5.85
+	for index, step in taper do
+		piece(
+			`Tip{index}`,
+			Vector3.new(0.17, step[1], step[2]),
+			CFrame.new(0, 0, tipZ - (index - 1) * 0.28),
+			stats.bladeColor
+		)
+	end
+
+	if stats.chips then
+		-- Pale breaks along the cutting edge.
+		local chipSpots = { { -2.4, 0.34 }, { -3.7, -0.34 }, { -4.9, 0.3 } }
+		for index, spot in chipSpots do
+			local chip = piece(
+				`Chip{index}`,
+				Vector3.new(0.19, 0.3, 0.62),
+				CFrame.new(0, spot[2], spot[1]) * CFrame.Angles(math.rad(14 * index), 0, 0),
+				stats.gripBandColor
+			)
+			chip.Material = Enum.Material.SmoothPlastic
+		end
+	end
+
+	if stats.flames then
+		local fire = Instance.new("Fire")
+		fire.Heat = 9
+		fire.Size = 4
+		fire.Color = Color3.fromRGB(255, 142, 48)
+		fire.SecondaryColor = Color3.fromRGB(128, 22, 10)
+		fire.Parent = blade
+	end
 
 	if stats.glowColor then
 		local light = Instance.new("PointLight")
 		light.Color = stats.glowColor
-		light.Brightness = 3
-		light.Range = 12
-		light.Parent = handle
+		light.Brightness = 2.5
+		light.Range = 14
+		light.Parent = blade
 	end
 
 	local sounds: { [string]: string } = {

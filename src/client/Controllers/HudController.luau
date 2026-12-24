@@ -94,7 +94,7 @@ end
 -- An upright sword drawn from four rectangles. `holder` is expected to be
 -- roughly square; everything inside is positioned in scale so it survives any
 -- size the layout gives it.
-local function drawSword(holder: Frame, blade: Color3, guard: Color3, glow: Color3?)
+local function drawSword(holder: Frame, blade: Color3, guard: Color3, grip: Color3, glow: Color3?)
 	local bladeFrame = block("Blade", holder, blade)
 	bladeFrame.AnchorPoint = Vector2.new(0.5, 0)
 	bladeFrame.Position = UDim2.fromScale(0.5, 0.04)
@@ -119,11 +119,11 @@ local function drawSword(holder: Frame, blade: Color3, guard: Color3, glow: Colo
 	crossguard.Size = UDim2.fromScale(0.66, 0.08)
 	corner(crossguard, 3)
 
-	local grip = block("Grip", holder, Color3.fromRGB(58, 44, 34))
-	grip.AnchorPoint = Vector2.new(0.5, 0)
-	grip.Position = UDim2.fromScale(0.5, 0.68)
-	grip.Size = UDim2.fromScale(0.13, 0.22)
-	corner(grip, 2)
+	local gripFrame = block("Grip", holder, grip)
+	gripFrame.AnchorPoint = Vector2.new(0.5, 0)
+	gripFrame.Position = UDim2.fromScale(0.5, 0.68)
+	gripFrame.Size = UDim2.fromScale(0.13, 0.22)
+	corner(gripFrame, 2)
 
 	local pommel = block("Pommel", holder, guard)
 	pommel.AnchorPoint = Vector2.new(0.5, 1)
@@ -201,7 +201,7 @@ local function buildShop(gui: ScreenGui)
 	glyph.Position = UDim2.fromScale(0.02, 0.5)
 	glyph.Size = UDim2.new(0, 26, 0, 26)
 	glyph.Parent = header
-	drawSword(glyph, INK.gold, Color3.fromRGB(120, 92, 40), nil)
+	drawSword(glyph, INK.gold, Color3.fromRGB(120, 92, 40), Color3.fromRGB(52, 55, 64), nil)
 
 	local title = label("Title", header)
 	title.AnchorPoint = Vector2.new(0, 0.5)
@@ -235,7 +235,7 @@ local function buildShop(gui: ScreenGui)
 		icon.Position = UDim2.new(0, 8, 0.5, 0)
 		icon.Size = UDim2.new(0.22, 0, 0.84, 0)
 		icon.Parent = button
-		drawSword(icon, stats.bladeColor, stats.guardColor, stats.glowColor)
+		drawSword(icon, stats.bladeColor, stats.guardColor, stats.gripColor, stats.glowColor)
 
 		local name = label("Name", button)
 		name.AnchorPoint = Vector2.new(0, 0)
