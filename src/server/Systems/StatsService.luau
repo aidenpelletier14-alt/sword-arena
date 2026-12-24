@@ -1,6 +1,6 @@
 --!strict
--- Session-only leaderstats. Nothing is written to a DataStore, so these reset
--- when a player leaves. If you later want them to persist, this is the single
+-- Session-only leaderstats (Kills and Time). Nothing is written to a
+-- DataStore, so these reset when a player leaves. If you later want them to persist, this is the single
 -- file that has to learn about saving.
 
 local Players = game:GetService("Players")
@@ -31,10 +31,6 @@ function StatsService.addKill(player: Player)
 	bump(player, "Kills", 1)
 end
 
-function StatsService.addWin(player: Player)
-	bump(player, "Wins", 1)
-end
-
 -- Time is a running total owned by TimeService, so it is set rather than
 -- incremented; this just mirrors it onto the leaderboard.
 function StatsService.setTime(player: Player, value: number)
@@ -60,10 +56,6 @@ local function setup(player: Player)
 	local kills = Instance.new("IntValue")
 	kills.Name = "Kills"
 	kills.Parent = folder
-
-	local wins = Instance.new("IntValue")
-	wins.Name = "Wins"
-	wins.Parent = folder
 
 	local timeStat = Instance.new("IntValue")
 	timeStat.Name = "Time"

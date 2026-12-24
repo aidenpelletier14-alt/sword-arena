@@ -17,19 +17,17 @@ local EVENTS: { [string]: boolean } = {
 	-- client -> server: "I pressed the mouse". Carries only the swing kind;
 	-- the server decides whether it lands and on whom.
 	RequestSwing = true,
-	-- client -> server: "give me this sword". Carries only an id, which the
-	-- server looks up in Config.SWORDS and rejects if it isn't there.
+	-- client -> server: "equip this sword, buying it if I must". Carries only
+	-- an id, which the server looks up in Config and rejects if unknown.
 	RequestSword = true,
 	-- server -> clients: play the swing animation/sound on a character.
 	SwingEffect = true,
 	-- server -> one client: your swing connected, shake the screen.
 	HitConfirm = true,
-	-- server -> clients: round phase/timer changed.
-	RoundState = true,
-	-- server -> one client: time total and current ring multiplier.
-	TimeUpdate = true,
-	-- server -> one client: the sword they now have equipped.
-	SwordEquipped = true,
+	-- server -> one client: time, multiplier, alive timer, owned swords.
+	PlayerState = true,
+	-- server -> one client: a short message to show, e.g. "Need 500 time".
+	Notice = true,
 	-- server -> clients: somebody died.
 	KillFeed = true,
 }

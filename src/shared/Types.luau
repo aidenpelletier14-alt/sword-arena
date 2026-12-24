@@ -9,23 +9,20 @@ export type SwingKind = "Slash" | "Lunge"
 
 export type SwordId = Config.SwordId
 
-export type RoundPhase = "Waiting" | "Intermission" | "Match" | "PostMatch"
-
-export type RoundSnapshot = {
-	phase: RoundPhase,
-	-- Seconds remaining in the current phase, rounded by the server.
-	timeLeft: number,
-	alive: number,
-	-- Display name of the last winner, or nil if there hasn't been one yet.
-	winner: string?,
-}
-
--- Sent once a second to each living player while a match is running.
-export type TimeSnapshot = {
-	-- Running total of time earned this session.
-	total: number,
-	-- Multiplier from the ring they are standing in right now (1, 2 or 3).
+-- Everything the HUD needs, sent once a second and again whenever something
+-- changes. One payload rather than four remotes keeps the client's picture
+-- internally consistent.
+export type PlayerSnapshot = {
+	-- Time currency banked this session.
+	time: number,
+	-- Ring multiplier being earned right now (1, 2 or 3).
 	multiplier: number,
+	-- Seconds since this life began; 0 while dead.
+	aliveFor: number,
+	alive: boolean,
+	-- Ids of swords this player has unlocked.
+	owned: { string },
+	equipped: string,
 }
 
 export type KillFeedEntry = {

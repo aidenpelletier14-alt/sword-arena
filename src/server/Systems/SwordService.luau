@@ -1,11 +1,11 @@
 --!strict
--- Sword combat, decided entirely on the server.
+-- Free-for-all sword combat, decided entirely on the server.
 --
 -- The client is allowed to say two things: "I pressed the mouse, and it was a
 -- slash or a lunge", and "I'd like sword X". It does not send a target, a
--- position, or a damage number, and the sword id is looked up in Config rather
--- than trusted. The server runs the hitbox, so the worst an exploiter can do
--- is swing at the legal rate while standing somewhere legal.
+-- position, a damage number, or a price. Sword stats and costs are read from
+-- Config server-side, and the hitbox runs here, so the worst an exploiter can
+-- do is swing at the legal rate while standing somewhere legal.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -17,15 +17,14 @@ local Types = require(Shared:WaitForChild("Types"))
 local Character = require(Shared:WaitForChild("Util"):WaitForChild("Character"))
 
 local StatsService = require(script.Parent:WaitForChild("StatsService"))
+local TimeService = require(script.Parent:WaitForChild("TimeService"))
 
 type SwingKind = Types.SwingKind
-type SwordId = Types.SwordId
 type SwordStats = Config.SwordStats
 
 type SwingState = {
 	lastSlash: number,
 	lastLunge: number,
-	-- Rolling count for the hard spam ceiling, reset every second.
 	windowStart: number,
 	windowCount: number,
 }
@@ -37,16 +36,18 @@ type DamageRecord = {
 }
 
 local ASSETS = Config.ASSETS
+local COMBAT = Config.COMBAT
 
 -- How long after a hit the attacker still gets the kill credit.
 local CREDIT_WINDOW = 10
 
 local SwordService = {}
 
-local combatEnabled = false
 local swingState: { [Player]: SwingState } = {}
 local lastDamagedBy: { [Player]: DamageRecord } = {}
-local chosenSword: { [Player]: SwordId } = {}
+local chosenSword: { [Player]: string } = {}
+local owned: { [Player]: { [string]: boolean } } = {}
+local burnUntil: { [Player]: number } = {}
 
 -- Id -> stats, built once from the Config array so lookups are O(1) and an
 -- unknown id from a client is simply nil.
@@ -59,7 +60,8 @@ local requestSwing: RemoteEvent
 local requestSword: RemoteEvent
 local swingEffect: RemoteEvent
 local hitConfirm: RemoteEvent
-local swordEquipped: RemoteEvent
+local playerState: RemoteEvent
+local notice: RemoteEvent
 local killFeed: RemoteEvent
 
 local function statsFor(player: Player): SwordStats
@@ -67,12 +69,60 @@ local function statsFor(player: Player): SwordStats
 	return byId[id] or byId[Config.DEFAULT_SWORD]
 end
 
+local function ownedBy(player: Player): { [string]: boolean }
+	local existing = owned[player]
+	if existing then
+		return existing
+	end
+
+	-- Written as an early return rather than `if not set then set = {} end`:
+	-- inside that branch Luau narrows the variable to nil, and assigning a
+	-- table to it is a type error.
+	local set: { [string]: boolean } = {}
+
+	-- Free swords are owned from the start.
+	for _, stats in Config.SWORDS do
+		if stats.cost <= 0 then
+			set[stats.id] = true
+		end
+	end
+
+	owned[player] = set
+	return set
+end
+
+--------------------------------------------------------------------------------
+-- State replication
+--------------------------------------------------------------------------------
+
+local function pushState(player: Player)
+	if player.Parent == nil then
+		return
+	end
+
+	local ownedList: { string } = {}
+	for id, has in ownedBy(player) do
+		if has then
+			table.insert(ownedList, id)
+		end
+	end
+	table.sort(ownedList)
+
+	local snapshot: Types.PlayerSnapshot = {
+		time = math.floor(TimeService.totalFor(player)),
+		multiplier = TimeService.multiplierFor(player),
+		aliveFor = TimeService.aliveForSeconds(player),
+		alive = Character.isAlive(player.Character),
+		owned = ownedList,
+		equipped = chosenSword[player] or Config.DEFAULT_SWORD,
+	}
+	playerState:FireClient(player, snapshot)
+end
+
 --------------------------------------------------------------------------------
 -- Tool construction
 --------------------------------------------------------------------------------
 
--- Built in code so the game runs with no uploaded assets. Replace the parts
--- with a MeshPart handle whenever you have a model you like.
 local function buildSword(stats: SwordStats): Tool
 	local tool = Instance.new("Tool")
 	tool.Name = "Sword"
@@ -80,8 +130,8 @@ local function buildSword(stats: SwordStats): Tool
 	tool.RequiresHandle = true
 	tool.CanBeDropped = false
 	-- Pushes the handle forward out of the fist. The blade runs along the
-	-- handle's local Z, so no rotation is needed. Nudge this if the grip looks
-	-- off on your rig.
+	-- handle's local Z, so no rotation is needed. Nudge this if the grip
+	-- looks off on your rig.
 	tool.Grip = CFrame.new(0, 0, -2)
 	tool:SetAttribute("SwordId", stats.id)
 
@@ -140,11 +190,55 @@ local function buildSword(stats: SwordStats): Tool
 end
 
 --------------------------------------------------------------------------------
+-- Giving and taking
+--------------------------------------------------------------------------------
+
+function SwordService.removeSword(player: Player)
+	-- Checked one at a time rather than as a list: Luau arrays are invariant,
+	-- so a `{ Model?, Backpack? }` literal does not type-check in strict mode.
+	local function clear(container: Instance?)
+		if not container then
+			return
+		end
+
+		local tool = container:FindFirstChild("Sword")
+		if tool then
+			tool:Destroy()
+		end
+	end
+
+	clear(player.Character)
+	clear(player:FindFirstChildOfClass("Backpack"))
+end
+
+function SwordService.giveSword(player: Player)
+	local character = player.Character
+	if not character then
+		return
+	end
+
+	local backpack = player:FindFirstChildOfClass("Backpack")
+	if not backpack then
+		return
+	end
+
+	SwordService.removeSword(player)
+
+	local tool = buildSword(statsFor(player))
+	tool.Parent = backpack
+
+	-- Equip it for them. A sword left in the hotbar means spawning unarmed
+	-- until the player thinks to press 1.
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if humanoid then
+		humanoid:EquipTool(tool)
+	end
+end
+
+--------------------------------------------------------------------------------
 -- Hit detection
 --------------------------------------------------------------------------------
 
--- True when nothing solid sits between the two rigs. Stops swings that would
--- otherwise reach through a wall the hitbox happens to overlap.
 local function hasLineOfSight(from: Character.Rig, to: Character.Rig): boolean
 	local origin = from.root.Position
 	local direction = to.root.Position - origin
@@ -165,7 +259,6 @@ local function hasLineOfSight(from: Character.Rig, to: Character.Rig): boolean
 	return result.Instance:IsDescendantOf(to.character)
 end
 
--- Every living enemy rig inside the swing box in front of `attacker`.
 local function findTargets(
 	attacker: Player,
 	rig: Character.Rig,
@@ -214,6 +307,71 @@ local function findTargets(
 end
 
 --------------------------------------------------------------------------------
+-- Sword effects
+--------------------------------------------------------------------------------
+
+-- Burn is refreshed, never stacked: a second hit extends the timer instead of
+-- starting a parallel damage loop.
+local function applyBurn(victim: Player, attacker: Player, stats: SwordStats)
+	local perSecond = stats.burnDamagePerSecond
+	local duration = stats.burnDuration
+	if not perSecond or not duration then
+		return
+	end
+
+	local alreadyBurning = (burnUntil[victim] or 0) > os.clock()
+	burnUntil[victim] = os.clock() + duration
+
+	if alreadyBurning then
+		return
+	end
+
+	task.spawn(function()
+		local rig = Character.rig(victim.Character)
+		local flame: Fire? = nil
+		if rig then
+			local fire = Instance.new("Fire")
+			fire.Heat = 12
+			fire.Size = 6
+			fire.Parent = rig.root
+			flame = fire
+		end
+
+		while os.clock() < (burnUntil[victim] or 0) do
+			task.wait(1)
+
+			local current = Character.rig(victim.Character)
+			if not current then
+				break
+			end
+
+			-- Refresh the credit so a burn kill is attributed, not unassigned.
+			lastDamagedBy[victim] = { attacker = attacker, kind = "Slash", at = os.clock() }
+			current.humanoid:TakeDamage(perSecond)
+		end
+
+		burnUntil[victim] = nil
+		if flame then
+			flame:Destroy()
+		end
+	end)
+end
+
+local function applyLifesteal(attacker: Player, stats: SwordStats, damage: number)
+	local fraction = stats.lifesteal
+	if not fraction then
+		return
+	end
+
+	local rig = Character.rig(attacker.Character)
+	if not rig then
+		return
+	end
+
+	rig.humanoid.Health = math.min(rig.humanoid.MaxHealth, rig.humanoid.Health + damage * fraction)
+end
+
+--------------------------------------------------------------------------------
 -- Swing handling
 --------------------------------------------------------------------------------
 
@@ -233,8 +391,8 @@ local function stateFor(player: Player): SwingState
 	return fresh
 end
 
--- Returns false when the request arrived too soon. We silently drop rather than
--- kick: a laggy client and an exploiter look identical from here.
+-- Returns false when the request arrived too soon. We silently drop rather
+-- than kick: a laggy client and an exploiter look identical from here.
 local function consumeCooldown(player: Player, kind: SwingKind, stats: SwordStats): boolean
 	local state = stateFor(player)
 	local now = os.clock()
@@ -266,12 +424,6 @@ local function consumeCooldown(player: Player, kind: SwingKind, stats: SwordStat
 	return true
 end
 
--- Pushes the attacker forward and slightly up for the duration of the thrust.
---
--- Done with a LinearVelocity rather than by setting AssemblyLinearVelocity
--- directly: the character's physics are owned by its own client, which would
--- simply overwrite a velocity the server assigned. A constraint replicates and
--- is simulated there.
 local function applyLungeImpulse(rig: Character.Rig, stats: SwordStats)
 	local attachment = Instance.new("Attachment")
 	attachment.Name = "LungeAttachment"
@@ -293,29 +445,23 @@ local function applyLungeImpulse(rig: Character.Rig, stats: SwordStats)
 end
 
 local function onSwingRequested(player: Player, rawKind: unknown)
-	-- Validate the one value the client is trusted to send.
 	if rawKind ~= "Slash" and rawKind ~= "Lunge" then
 		return
 	end
 	local kind: SwingKind = rawKind :: SwingKind
-
-	if not combatEnabled then
-		return
-	end
 
 	local rig = Character.rig(player.Character)
 	if not rig then
 		return
 	end
 
-	-- The sword must actually be equipped, not merely owned.
 	local tool = rig.character:FindFirstChild("Sword")
 	if not tool or not tool:IsA("Tool") then
 		return
 	end
 
-	-- Stats come from the tool in hand, not from whatever the player has
-	-- since selected in the menu.
+	-- Stats come from the tool in hand, not from whatever the player has since
+	-- selected in the menu.
 	local equippedId = tool:GetAttribute("SwordId")
 	local stats = (typeof(equippedId) == "string" and byId[equippedId]) or statsFor(player)
 
@@ -323,7 +469,13 @@ local function onSwingRequested(player: Player, rawKind: unknown)
 		return
 	end
 
-	-- Everyone sees the swing, hit or miss.
+	-- Attacking gives up spawn protection; otherwise you could farm kills from
+	-- inside a forcefield.
+	local shield = rig.character:FindFirstChildOfClass("ForceField")
+	if shield then
+		shield:Destroy()
+	end
+
 	swingEffect:FireAllClients(rig.character, kind)
 
 	if kind == "Lunge" then
@@ -347,12 +499,16 @@ local function onSwingRequested(player: Player, rawKind: unknown)
 
 		lastDamagedBy[victim] = { attacker = player, kind = kind, at = os.clock() }
 		target.humanoid:TakeDamage(damage)
+
+		applyBurn(victim, player, stats)
+		applyLifesteal(player, stats, damage)
+
 		hitConfirm:FireClient(player, target.character, kind)
 	end
 end
 
 --------------------------------------------------------------------------------
--- Sword selection
+-- Buying and equipping
 --------------------------------------------------------------------------------
 
 local function onSwordRequested(player: Player, rawId: unknown)
@@ -365,15 +521,27 @@ local function onSwordRequested(player: Player, rawId: unknown)
 		return
 	end
 
-	chosenSword[player] = stats.id
-	swordEquipped:FireClient(player, stats.id)
+	local set = ownedBy(player)
 
-	-- Swap it in their hands straight away if they are mid-match; otherwise
-	-- the choice simply applies at the start of the next one.
-	if combatEnabled and Character.isAlive(player.Character) then
-		SwordService.removeSword(player)
+	if not set[stats.id] then
+		-- Price comes from Config, never from the client.
+		if not TimeService.trySpend(player, stats.cost) then
+			local short = stats.cost - math.floor(TimeService.totalFor(player))
+			notice:FireClient(player, `Need {short} more time for the {stats.displayName}`)
+			return
+		end
+
+		set[stats.id] = true
+		notice:FireClient(player, `Unlocked the {stats.displayName}`)
+	end
+
+	chosenSword[player] = stats.id
+
+	if Character.isAlive(player.Character) then
 		SwordService.giveSword(player)
 	end
+
+	pushState(player)
 end
 
 --------------------------------------------------------------------------------
@@ -383,6 +551,7 @@ end
 local function onDied(victim: Player)
 	local record = lastDamagedBy[victim]
 	lastDamagedBy[victim] = nil
+	burnUntil[victim] = nil
 
 	if not record then
 		return
@@ -406,7 +575,7 @@ local function onDied(victim: Player)
 	killFeed:FireAllClients(entry)
 end
 
-local function watchCharacter(player: Player, character: Model)
+local function onCharacterAdded(player: Player, character: Model)
 	local humanoid = character:WaitForChild("Humanoid", 10)
 	if not humanoid or not humanoid:IsA("Humanoid") then
 		return
@@ -416,70 +585,39 @@ local function watchCharacter(player: Player, character: Model)
 	connection = humanoid.Died:Connect(function()
 		connection:Disconnect()
 		onDied(player)
+		pushState(player)
 	end)
 
-	-- Deliberately no sword on respawn: RoundService decides who is armed, so
-	-- a player eliminated mid-match respawns in the lobby as a spectator.
+	-- Brief immunity so you cannot be cut down the instant you appear. It is
+	-- dropped early if you swing.
+	if COMBAT.SPAWN_PROTECTION > 0 then
+		local shield = Instance.new("ForceField")
+		shield.Visible = true
+		shield.Parent = character
+
+		task.delay(COMBAT.SPAWN_PROTECTION, function()
+			if shield.Parent then
+				shield:Destroy()
+			end
+		end)
+	end
+
+	-- Free-for-all: everyone is armed, always.
+	SwordService.giveSword(player)
+	pushState(player)
 end
 
 --------------------------------------------------------------------------------
--- Public API, called by RoundService
+-- Lifecycle
 --------------------------------------------------------------------------------
-
-function SwordService.giveSword(player: Player)
-	local character = player.Character
-	if not character then
-		return
-	end
-
-	local backpack = player:FindFirstChildOfClass("Backpack")
-	if not backpack then
-		return
-	end
-
-	if character:FindFirstChild("Sword") or backpack:FindFirstChild("Sword") then
-		return
-	end
-
-	local tool = buildSword(statsFor(player))
-	tool.Parent = backpack
-
-	-- Equip it for them. A sword left in the hotbar means the round starts with
-	-- everyone unarmed until they think to press 1.
-	local humanoid = character:FindFirstChildOfClass("Humanoid")
-	if humanoid then
-		humanoid:EquipTool(tool)
-	end
-end
-
-function SwordService.removeSword(player: Player)
-	-- Checked one at a time rather than as a list: Luau arrays are invariant,
-	-- so a `{ Model?, Backpack? }` literal does not type-check in strict mode.
-	local function clear(container: Instance?)
-		if not container then
-			return
-		end
-
-		local tool = container:FindFirstChild("Sword")
-		if tool then
-			tool:Destroy()
-		end
-	end
-
-	clear(player.Character)
-	clear(player:FindFirstChildOfClass("Backpack"))
-end
-
-function SwordService.setCombatEnabled(enabled: boolean)
-	combatEnabled = enabled
-end
 
 function SwordService.init()
 	requestSwing = Remotes.get("RequestSwing")
 	requestSword = Remotes.get("RequestSword")
 	swingEffect = Remotes.get("SwingEffect")
 	hitConfirm = Remotes.get("HitConfirm")
-	swordEquipped = Remotes.get("SwordEquipped")
+	playerState = Remotes.get("PlayerState")
+	notice = Remotes.get("Notice")
 	killFeed = Remotes.get("KillFeed")
 end
 
@@ -487,14 +625,19 @@ function SwordService.start()
 	requestSwing.OnServerEvent:Connect(onSwingRequested)
 	requestSword.OnServerEvent:Connect(onSwordRequested)
 
+	-- The HUD is refreshed whenever the balance moves, so this system is the
+	-- only one that talks to the client about player state.
+	TimeService.onChanged(pushState)
+
 	local function track(player: Player)
 		chosenSword[player] = Config.DEFAULT_SWORD
+		ownedBy(player)
 
 		player.CharacterAdded:Connect(function(character)
-			watchCharacter(player, character)
+			onCharacterAdded(player, character)
 		end)
 		if player.Character then
-			watchCharacter(player, player.Character)
+			onCharacterAdded(player, player.Character)
 		end
 	end
 
@@ -507,6 +650,8 @@ function SwordService.start()
 		swingState[player] = nil
 		lastDamagedBy[player] = nil
 		chosenSword[player] = nil
+		owned[player] = nil
+		burnUntil[player] = nil
 		for victim, record in lastDamagedBy do
 			if record.attacker == player then
 				lastDamagedBy[victim] = nil

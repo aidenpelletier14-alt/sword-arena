@@ -1,11 +1,14 @@
 --!strict
--- Round HUD: time counter, phase banner, timer, winner announcement, kill
--- feed, and the sword selection panel.
+-- The HUD: survival timer, time balance, sword shop and kill feed.
 --
 -- Built in code rather than as Rojo-defined instances so there is one place to
 -- read, and so restyling means editing values here instead of clicking through
 -- the Explorer. Everything is positioned in scale, not offset, so it holds up
 -- on phone, tablet and desktop.
+--
+-- The sword icons are drawn from Frames — blade, guard, grip, pommel — rather
+-- than uploaded images, so the shop looks like something without needing any
+-- asset uploaded to Roblox first.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -21,282 +24,404 @@ local player = Players.LocalPlayer
 local FEED_LIMIT = 5
 local FEED_LIFETIME = 6
 
+local INK = {
+	panel = Color3.fromRGB(16, 18, 26),
+	panelEdge = Color3.fromRGB(74, 84, 110),
+	row = Color3.fromRGB(30, 34, 46),
+	rowEquipped = Color3.fromRGB(38, 68, 112),
+	rowLocked = Color3.fromRGB(24, 26, 34),
+	text = Color3.fromRGB(240, 244, 252),
+	dim = Color3.fromRGB(150, 160, 182),
+	gold = Color3.fromRGB(255, 206, 92),
+	good = Color3.fromRGB(130, 230, 150),
+	bad = Color3.fromRGB(240, 118, 118),
+}
+
 local HudController = {}
 
-local roundState: RemoteEvent
 local killFeed: RemoteEvent
-local timeUpdate: RemoteEvent
+local playerState: RemoteEvent
+local notice: RemoteEvent
 local requestSword: RemoteEvent
-local swordEquipped: RemoteEvent
 
-local statusLabel: TextLabel
-local timerLabel: TextLabel
-local bannerLabel: TextLabel
+local aliveLabel: TextLabel
 local timeLabel: TextLabel
 local multiplierLabel: TextLabel
+local noticeLabel: TextLabel
 local feedFrame: Frame
 
-local swordButtons: { [string]: TextButton } = {}
-local equippedId: string = Config.DEFAULT_SWORD
+type Row = {
+	button: TextButton,
+	status: TextLabel,
+	stats: SwordStatsLike,
+}
+
+type SwordStatsLike = Config.SwordStats
+
+local rows: { [string]: Row } = {}
 
 --------------------------------------------------------------------------------
--- Construction helpers
+-- Small builders
 --------------------------------------------------------------------------------
+
+local function corner(parent: Instance, radius: number)
+	local item = Instance.new("UICorner")
+	item.CornerRadius = UDim.new(0, radius)
+	item.Parent = parent
+end
 
 local function label(name: string, parent: Instance): TextLabel
 	local text = Instance.new("TextLabel")
 	text.Name = name
 	text.BackgroundTransparency = 1
 	text.Font = Enum.Font.GothamBold
-	text.TextColor3 = Color3.fromRGB(255, 255, 255)
-	text.TextStrokeTransparency = 0.5
-	text.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+	text.TextColor3 = INK.text
 	text.TextScaled = true
 	text.Text = ""
 	text.Parent = parent
 	return text
 end
 
-local function panel(name: string, parent: Instance): Frame
+local function block(name: string, parent: Instance, color: Color3): Frame
 	local frame = Instance.new("Frame")
 	frame.Name = name
-	frame.BackgroundColor3 = Color3.fromRGB(18, 20, 28)
-	frame.BackgroundTransparency = 0.25
+	frame.BackgroundColor3 = color
 	frame.BorderSizePixel = 0
 	frame.Parent = parent
-
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 8)
-	corner.Parent = frame
-
-	local stroke = Instance.new("UIStroke")
-	stroke.Color = Color3.fromRGB(80, 90, 115)
-	stroke.Thickness = 1.5
-	stroke.Transparency = 0.3
-	stroke.Parent = frame
-
 	return frame
 end
 
---------------------------------------------------------------------------------
--- Sword selection panel
---------------------------------------------------------------------------------
+-- An upright sword drawn from four rectangles. `holder` is expected to be
+-- roughly square; everything inside is positioned in scale so it survives any
+-- size the layout gives it.
+local function drawSword(holder: Frame, blade: Color3, guard: Color3, glow: Color3?)
+	local bladeFrame = block("Blade", holder, blade)
+	bladeFrame.AnchorPoint = Vector2.new(0.5, 0)
+	bladeFrame.Position = UDim2.fromScale(0.5, 0.04)
+	bladeFrame.Size = UDim2.fromScale(0.17, 0.56)
+	corner(bladeFrame, 2)
 
-local function refreshSwordButtons()
-	for id, button in swordButtons do
-		local isEquipped = id == equippedId
-		button.BackgroundColor3 = if isEquipped
-			then Color3.fromRGB(55, 95, 150)
-			else Color3.fromRGB(38, 42, 55)
-		button.AutoButtonColor = not isEquipped
+	-- A lighter sliver down one edge reads as a bevel.
+	local shine = block("Shine", bladeFrame, Color3.fromRGB(255, 255, 255))
+	shine.BackgroundTransparency = 0.6
+	shine.Position = UDim2.fromScale(0.1, 0.06)
+	shine.Size = UDim2.fromScale(0.22, 0.88)
+
+	local tip = block("Tip", holder, blade)
+	tip.AnchorPoint = Vector2.new(0.5, 1)
+	tip.Position = UDim2.fromScale(0.5, 0.06)
+	tip.Size = UDim2.fromScale(0.12, 0.08)
+	tip.Rotation = 45
+
+	local crossguard = block("Guard", holder, guard)
+	crossguard.AnchorPoint = Vector2.new(0.5, 0.5)
+	crossguard.Position = UDim2.fromScale(0.5, 0.63)
+	crossguard.Size = UDim2.fromScale(0.66, 0.08)
+	corner(crossguard, 3)
+
+	local grip = block("Grip", holder, Color3.fromRGB(58, 44, 34))
+	grip.AnchorPoint = Vector2.new(0.5, 0)
+	grip.Position = UDim2.fromScale(0.5, 0.68)
+	grip.Size = UDim2.fromScale(0.13, 0.22)
+	corner(grip, 2)
+
+	local pommel = block("Pommel", holder, guard)
+	pommel.AnchorPoint = Vector2.new(0.5, 1)
+	pommel.Position = UDim2.fromScale(0.5, 0.96)
+	pommel.Size = UDim2.fromScale(0.26, 0.09)
+	corner(pommel, 4)
+
+	if glow then
+		local aura = block("Aura", holder, glow)
+		aura.AnchorPoint = Vector2.new(0.5, 0)
+		aura.Position = UDim2.fromScale(0.5, 0.02)
+		aura.Size = UDim2.fromScale(0.34, 0.62)
+		aura.BackgroundTransparency = 0.74
+		aura.ZIndex = bladeFrame.ZIndex - 1
+		corner(aura, 6)
 	end
 end
 
-local function buildSwordPanel(gui: ScreenGui)
-	local holder = panel("SwordPanel", gui)
-	holder.AnchorPoint = Vector2.new(1, 0.5)
-	holder.Position = UDim2.fromScale(0.985, 0.5)
-	holder.Size = UDim2.fromScale(0.19, 0.4)
-
-	local padding = Instance.new("UIPadding")
-	padding.PaddingTop = UDim.new(0, 8)
-	padding.PaddingBottom = UDim.new(0, 8)
-	padding.PaddingLeft = UDim.new(0, 8)
-	padding.PaddingRight = UDim.new(0, 8)
-	padding.Parent = holder
-
-	local layout = Instance.new("UIListLayout")
-	layout.FillDirection = Enum.FillDirection.Vertical
-	layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	layout.SortOrder = Enum.SortOrder.LayoutOrder
-	layout.Padding = UDim.new(0, 6)
-	layout.Parent = holder
-
-	local title = label("Title", holder)
-	title.Size = UDim2.fromScale(1, 0.14)
-	title.LayoutOrder = 0
-	title.Text = "OTHER SWORDS"
-	title.TextColor3 = Color3.fromRGB(190, 205, 230)
-
-	for index, stats in Config.SWORDS do
-		local button = Instance.new("TextButton")
-		button.Name = stats.id
-		button.LayoutOrder = index
-		button.Size = UDim2.fromScale(1, 0.26)
-		button.BackgroundColor3 = Color3.fromRGB(38, 42, 55)
-		button.BorderSizePixel = 0
-		button.Text = ""
-		button.Parent = holder
-
-		local corner = Instance.new("UICorner")
-		corner.CornerRadius = UDim.new(0, 6)
-		corner.Parent = button
-
-		-- A colour chip so each sword is identifiable at a glance.
-		local chip = Instance.new("Frame")
-		chip.Name = "Chip"
-		chip.AnchorPoint = Vector2.new(0, 0.5)
-		chip.Position = UDim2.new(0, 6, 0.5, 0)
-		chip.Size = UDim2.new(0, 6, 0.7, 0)
-		chip.BackgroundColor3 = stats.bladeColor
-		chip.BorderSizePixel = 0
-		chip.Parent = button
-
-		local chipCorner = Instance.new("UICorner")
-		chipCorner.CornerRadius = UDim.new(0, 3)
-		chipCorner.Parent = chip
-
-		local name = label("Name", button)
-		name.AnchorPoint = Vector2.new(0, 0)
-		name.Position = UDim2.new(0, 18, 0, 4)
-		name.Size = UDim2.new(1, -24, 0.5, -4)
-		name.TextXAlignment = Enum.TextXAlignment.Left
-		name.Text = stats.displayName
-
-		local desc = label("Desc", button)
-		desc.AnchorPoint = Vector2.new(0, 1)
-		desc.Position = UDim2.new(0, 18, 1, -4)
-		desc.Size = UDim2.new(1, -24, 0.42, -4)
-		desc.TextXAlignment = Enum.TextXAlignment.Left
-		desc.Text = stats.description
-		desc.Font = Enum.Font.Gotham
-		desc.TextColor3 = Color3.fromRGB(175, 185, 205)
-
-		-- The click only asks. The server decides, and answers on
-		-- SwordEquipped, which is what actually updates the highlight.
-		button.Activated:Connect(function()
-			requestSword:FireServer(stats.id)
-		end)
-
-		swordButtons[stats.id] = button
+local function formatTime(value: number): string
+	if value >= 1000 then
+		return string.format("%.1fk", value / 1000)
 	end
-
-	refreshSwordButtons()
+	return tostring(math.floor(value))
 end
-
---------------------------------------------------------------------------------
--- Main HUD
---------------------------------------------------------------------------------
-
-local function build(): ScreenGui
-	local gui = Instance.new("ScreenGui")
-	gui.Name = "SwordArenaHud"
-	gui.ResetOnSpawn = false
-	gui.IgnoreGuiInset = true
-	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-
-	-- Top centre: time earned, then phase and clock beneath it.
-	local top = Instance.new("Frame")
-	top.Name = "Status"
-	top.AnchorPoint = Vector2.new(0.5, 0)
-	top.Position = UDim2.fromScale(0.5, 0.02)
-	top.Size = UDim2.fromScale(0.3, 0.17)
-	top.BackgroundTransparency = 1
-	top.Parent = gui
-
-	local layout = Instance.new("UIListLayout")
-	layout.FillDirection = Enum.FillDirection.Vertical
-	layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	layout.SortOrder = Enum.SortOrder.LayoutOrder
-	layout.Parent = top
-
-	timeLabel = label("Time", top)
-	timeLabel.Size = UDim2.fromScale(1, 0.38)
-	timeLabel.LayoutOrder = 1
-	timeLabel.TextColor3 = Color3.fromRGB(255, 220, 120)
-	timeLabel.Text = "TIME 0"
-
-	multiplierLabel = label("Multiplier", top)
-	multiplierLabel.Size = UDim2.fromScale(1, 0.18)
-	multiplierLabel.LayoutOrder = 2
-	multiplierLabel.TextColor3 = Color3.fromRGB(255, 180, 90)
-	multiplierLabel.Visible = false
-
-	statusLabel = label("Phase", top)
-	statusLabel.Size = UDim2.fromScale(1, 0.2)
-	statusLabel.LayoutOrder = 3
-	statusLabel.TextColor3 = Color3.fromRGB(190, 205, 225)
-
-	timerLabel = label("Timer", top)
-	timerLabel.Size = UDim2.fromScale(1, 0.3)
-	timerLabel.LayoutOrder = 4
-
-	-- Centre: winner banner, hidden most of the time.
-	bannerLabel = label("Banner", gui)
-	bannerLabel.AnchorPoint = Vector2.new(0.5, 0.5)
-	bannerLabel.Position = UDim2.fromScale(0.5, 0.38)
-	bannerLabel.Size = UDim2.fromScale(0.6, 0.1)
-	bannerLabel.TextColor3 = Color3.fromRGB(255, 215, 120)
-	bannerLabel.Visible = false
-
-	-- Bottom right: kill feed, below the sword panel.
-	feedFrame = Instance.new("Frame")
-	feedFrame.Name = "KillFeed"
-	feedFrame.AnchorPoint = Vector2.new(1, 1)
-	feedFrame.Position = UDim2.fromScale(0.985, 0.96)
-	feedFrame.Size = UDim2.fromScale(0.26, 0.16)
-	feedFrame.BackgroundTransparency = 1
-	feedFrame.Parent = gui
-
-	local feedLayout = Instance.new("UIListLayout")
-	feedLayout.FillDirection = Enum.FillDirection.Vertical
-	feedLayout.HorizontalAlignment = Enum.HorizontalAlignment.Right
-	feedLayout.VerticalAlignment = Enum.VerticalAlignment.Bottom
-	feedLayout.Padding = UDim.new(0, 4)
-	feedLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	feedLayout.Parent = feedFrame
-
-	buildSwordPanel(gui)
-
-	gui.Parent = player:WaitForChild("PlayerGui")
-	return gui
-end
-
---------------------------------------------------------------------------------
--- Updates
---------------------------------------------------------------------------------
 
 local function formatClock(seconds: number): string
 	local whole = math.max(0, math.floor(seconds))
 	return string.format("%d:%02d", whole // 60, whole % 60)
 end
 
-local function onRoundState(state: Types.RoundSnapshot)
-	if state.phase == "Waiting" then
-		statusLabel.Text = "WAITING FOR PLAYERS"
-		timerLabel.Text = `{state.alive} in server`
-	elseif state.phase == "Intermission" then
-		statusLabel.Text = "NEXT MATCH IN"
-		timerLabel.Text = formatClock(state.timeLeft)
-	elseif state.phase == "Match" then
-		statusLabel.Text = if state.alive == 1 then "SURVIVE" else `{state.alive} FIGHTERS LEFT`
-		timerLabel.Text = formatClock(state.timeLeft)
-	elseif state.phase == "PostMatch" then
-		statusLabel.Text = "MATCH OVER"
-		timerLabel.Text = formatClock(state.timeLeft)
-	end
+--------------------------------------------------------------------------------
+-- Sword shop
+--------------------------------------------------------------------------------
 
-	if state.phase ~= "Match" then
-		multiplierLabel.Visible = false
-	end
+local function buildShop(gui: ScreenGui)
+	local holder = block("SwordShop", gui, INK.panel)
+	holder.AnchorPoint = Vector2.new(1, 0.5)
+	holder.Position = UDim2.fromScale(0.985, 0.5)
+	holder.Size = UDim2.fromScale(0.21, 0.46)
+	holder.BackgroundTransparency = 0.1
+	corner(holder, 12)
 
-	if state.phase == "PostMatch" then
-		bannerLabel.Text = if state.winner then `{state.winner} WINS` else "DRAW"
-		bannerLabel.Visible = true
-	else
-		bannerLabel.Visible = false
+	local edge = Instance.new("UIStroke")
+	edge.Color = INK.panelEdge
+	edge.Thickness = 1.5
+	edge.Transparency = 0.35
+	edge.Parent = holder
+
+	local padding = Instance.new("UIPadding")
+	padding.PaddingTop = UDim.new(0, 10)
+	padding.PaddingBottom = UDim.new(0, 10)
+	padding.PaddingLeft = UDim.new(0, 10)
+	padding.PaddingRight = UDim.new(0, 10)
+	padding.Parent = holder
+
+	local layout = Instance.new("UIListLayout")
+	layout.FillDirection = Enum.FillDirection.Vertical
+	layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	layout.Padding = UDim.new(0, 8)
+	layout.Parent = holder
+
+	-- Header: a small sword glyph beside the word SWORDS.
+	local header = Instance.new("Frame")
+	header.Name = "Header"
+	header.BackgroundTransparency = 1
+	header.LayoutOrder = 0
+	header.Size = UDim2.fromScale(1, 0.13)
+	header.Parent = holder
+
+	local glyph = Instance.new("Frame")
+	glyph.Name = "Glyph"
+	glyph.BackgroundTransparency = 1
+	glyph.AnchorPoint = Vector2.new(0, 0.5)
+	glyph.Position = UDim2.fromScale(0.02, 0.5)
+	glyph.Size = UDim2.new(0, 26, 0, 26)
+	glyph.Parent = header
+	drawSword(glyph, INK.gold, Color3.fromRGB(120, 92, 40), nil)
+
+	local title = label("Title", header)
+	title.AnchorPoint = Vector2.new(0, 0.5)
+	title.Position = UDim2.new(0, 34, 0.5, 0)
+	title.Size = UDim2.new(1, -38, 0.8, 0)
+	title.TextXAlignment = Enum.TextXAlignment.Left
+	title.Text = "SWORDS"
+	title.TextColor3 = INK.text
+
+	local rule = block("Rule", holder, INK.panelEdge)
+	rule.LayoutOrder = 1
+	rule.Size = UDim2.new(1, 0, 0, 1)
+	rule.BackgroundTransparency = 0.5
+
+	for index, stats in Config.SWORDS do
+		local button = Instance.new("TextButton")
+		button.Name = stats.id
+		button.LayoutOrder = index + 1
+		button.Size = UDim2.fromScale(1, 0.25)
+		button.BackgroundColor3 = INK.row
+		button.BorderSizePixel = 0
+		button.AutoButtonColor = true
+		button.Text = ""
+		button.Parent = holder
+		corner(button, 8)
+
+		local icon = Instance.new("Frame")
+		icon.Name = "Icon"
+		icon.BackgroundTransparency = 1
+		icon.AnchorPoint = Vector2.new(0, 0.5)
+		icon.Position = UDim2.new(0, 8, 0.5, 0)
+		icon.Size = UDim2.new(0.22, 0, 0.84, 0)
+		icon.Parent = button
+		drawSword(icon, stats.bladeColor, stats.guardColor, stats.glowColor)
+
+		local name = label("Name", button)
+		name.AnchorPoint = Vector2.new(0, 0)
+		name.Position = UDim2.new(0.26, 0, 0, 6)
+		name.Size = UDim2.new(0.72, -8, 0.3, 0)
+		name.TextXAlignment = Enum.TextXAlignment.Left
+		name.Text = stats.displayName
+
+		local tagline = label("Tagline", button)
+		tagline.Position = UDim2.new(0.26, 0, 0.36, 0)
+		tagline.Size = UDim2.new(0.72, -8, 0.26, 0)
+		tagline.TextXAlignment = Enum.TextXAlignment.Left
+		tagline.Font = Enum.Font.Gotham
+		tagline.TextColor3 = INK.dim
+		tagline.Text = stats.tagline
+
+		local status = label("Status", button)
+		status.AnchorPoint = Vector2.new(0, 1)
+		status.Position = UDim2.new(0.26, 0, 1, -6)
+		status.Size = UDim2.new(0.72, -8, 0.28, 0)
+		status.TextXAlignment = Enum.TextXAlignment.Left
+		status.TextColor3 = INK.gold
+		status.Text = if stats.cost > 0 then `{formatTime(stats.cost)} time` else "Owned"
+
+		-- The click only asks. The server decides whether it is a purchase,
+		-- an equip, or a refusal, and answers on PlayerState.
+		button.Activated:Connect(function()
+			requestSword:FireServer(stats.id)
+		end)
+
+		rows[stats.id] = { button = button, status = status, stats = stats }
 	end
 end
 
-local function onTimeUpdate(snapshot: Types.TimeSnapshot)
-	timeLabel.Text = `TIME {math.floor(snapshot.total)}`
+local function refreshShop(snapshot: Types.PlayerSnapshot)
+	local ownedSet: { [string]: boolean } = {}
+	for _, id in snapshot.owned do
+		ownedSet[id] = true
+	end
 
-	if snapshot.multiplier > 1 then
+	for id, row in rows do
+		local isOwned = ownedSet[id]
+		local isEquipped = snapshot.equipped == id
+		local affordable = snapshot.time >= row.stats.cost
+
+		if isEquipped then
+			row.button.BackgroundColor3 = INK.rowEquipped
+			row.status.Text = "EQUIPPED"
+			row.status.TextColor3 = INK.good
+		elseif isOwned then
+			row.button.BackgroundColor3 = INK.row
+			row.status.Text = "Tap to equip"
+			row.status.TextColor3 = INK.dim
+		else
+			row.button.BackgroundColor3 = INK.rowLocked
+			row.status.Text = `{formatTime(row.stats.cost)} time`
+			row.status.TextColor3 = if affordable then INK.gold else INK.bad
+		end
+	end
+end
+
+--------------------------------------------------------------------------------
+-- Top readout
+--------------------------------------------------------------------------------
+
+local function buildTop(gui: ScreenGui)
+	local holder = block("Readout", gui, INK.panel)
+	holder.AnchorPoint = Vector2.new(0.5, 0)
+	holder.Position = UDim2.fromScale(0.5, 0.025)
+	holder.Size = UDim2.fromScale(0.22, 0.13)
+	holder.BackgroundTransparency = 0.15
+	corner(holder, 12)
+
+	local edge = Instance.new("UIStroke")
+	edge.Color = INK.panelEdge
+	edge.Thickness = 1.5
+	edge.Transparency = 0.35
+	edge.Parent = holder
+
+	local caption = label("Caption", holder)
+	caption.Position = UDim2.fromScale(0, 0.08)
+	caption.Size = UDim2.fromScale(1, 0.2)
+	caption.Font = Enum.Font.Gotham
+	caption.TextColor3 = INK.dim
+	caption.Text = "ALIVE FOR"
+
+	aliveLabel = label("Alive", holder)
+	aliveLabel.Position = UDim2.fromScale(0, 0.26)
+	aliveLabel.Size = UDim2.fromScale(1, 0.4)
+	aliveLabel.Text = "0:00"
+
+	timeLabel = label("Time", holder)
+	timeLabel.Position = UDim2.fromScale(0, 0.66)
+	timeLabel.Size = UDim2.fromScale(1, 0.24)
+	timeLabel.TextColor3 = INK.gold
+	timeLabel.Text = "0 time"
+
+	multiplierLabel = label("Multiplier", gui)
+	multiplierLabel.AnchorPoint = Vector2.new(0.5, 0)
+	multiplierLabel.Position = UDim2.fromScale(0.5, 0.165)
+	multiplierLabel.Size = UDim2.fromScale(0.12, 0.035)
+	multiplierLabel.TextColor3 = Color3.fromRGB(255, 180, 90)
+	multiplierLabel.Visible = false
+
+	noticeLabel = label("Notice", gui)
+	noticeLabel.AnchorPoint = Vector2.new(0.5, 0)
+	noticeLabel.Position = UDim2.fromScale(0.5, 0.215)
+	noticeLabel.Size = UDim2.fromScale(0.4, 0.04)
+	noticeLabel.TextColor3 = INK.gold
+	noticeLabel.Visible = false
+end
+
+--------------------------------------------------------------------------------
+-- Build
+--------------------------------------------------------------------------------
+
+local function build()
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "SwordArenaHud"
+	gui.ResetOnSpawn = false
+	gui.IgnoreGuiInset = true
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+
+	buildTop(gui)
+	buildShop(gui)
+
+	feedFrame = Instance.new("Frame")
+	feedFrame.Name = "KillFeed"
+	feedFrame.AnchorPoint = Vector2.new(0, 1)
+	feedFrame.Position = UDim2.fromScale(0.015, 0.96)
+	feedFrame.Size = UDim2.fromScale(0.28, 0.18)
+	feedFrame.BackgroundTransparency = 1
+	feedFrame.Parent = gui
+
+	local feedLayout = Instance.new("UIListLayout")
+	feedLayout.FillDirection = Enum.FillDirection.Vertical
+	feedLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
+	feedLayout.VerticalAlignment = Enum.VerticalAlignment.Bottom
+	feedLayout.Padding = UDim.new(0, 4)
+	feedLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	feedLayout.Parent = feedFrame
+
+	gui.Parent = player:WaitForChild("PlayerGui")
+end
+
+--------------------------------------------------------------------------------
+-- Updates
+--------------------------------------------------------------------------------
+
+local function onPlayerState(snapshot: Types.PlayerSnapshot)
+	aliveLabel.Text = if snapshot.alive then formatClock(snapshot.aliveFor) else "DEAD"
+	aliveLabel.TextColor3 = if snapshot.alive then INK.text else INK.bad
+	timeLabel.Text = `{snapshot.time} time`
+
+	if snapshot.multiplier > 1 and snapshot.alive then
 		multiplierLabel.Text = `{snapshot.multiplier}x RING`
 		multiplierLabel.Visible = true
 	else
 		multiplierLabel.Visible = false
 	end
+
+	refreshShop(snapshot)
+end
+
+local noticeToken = 0
+
+local function onNotice(message: string)
+	noticeToken += 1
+	local token = noticeToken
+
+	noticeLabel.Text = message
+	noticeLabel.TextTransparency = 0
+	noticeLabel.Visible = true
+
+	task.delay(2.5, function()
+		if token ~= noticeToken then
+			return
+		end
+		local fade = TweenService:Create(noticeLabel, TweenInfo.new(0.4), { TextTransparency = 1 })
+		fade.Completed:Once(function()
+			if token == noticeToken then
+				noticeLabel.Visible = false
+			end
+		end)
+		fade:Play()
+	end)
 end
 
 local feedOrder = 0
@@ -308,14 +433,14 @@ local function onKillFeed(entry: Types.KillFeedEntry)
 	local line = label(`Entry{feedOrder}`, feedFrame)
 	line.Size = UDim2.fromScale(1, 0.18)
 	line.LayoutOrder = feedOrder
-	line.TextXAlignment = Enum.TextXAlignment.Right
+	line.TextXAlignment = Enum.TextXAlignment.Left
+	line.TextStrokeTransparency = 0.5
 	line.Text = `{entry.killer} {verb} {entry.victim}`
 
-	-- Highlight lines the local player is part of.
 	if entry.killer == player.DisplayName then
-		line.TextColor3 = Color3.fromRGB(140, 235, 150)
+		line.TextColor3 = INK.good
 	elseif entry.victim == player.DisplayName then
-		line.TextColor3 = Color3.fromRGB(240, 120, 120)
+		line.TextColor3 = INK.bad
 	end
 
 	local existing = {}
@@ -352,23 +477,17 @@ end
 --------------------------------------------------------------------------------
 
 function HudController.init()
-	roundState = Remotes.get("RoundState")
 	killFeed = Remotes.get("KillFeed")
-	timeUpdate = Remotes.get("TimeUpdate")
+	playerState = Remotes.get("PlayerState")
+	notice = Remotes.get("Notice")
 	requestSword = Remotes.get("RequestSword")
-	swordEquipped = Remotes.get("SwordEquipped")
 	build()
 end
 
 function HudController.start()
-	roundState.OnClientEvent:Connect(onRoundState)
+	playerState.OnClientEvent:Connect(onPlayerState)
+	notice.OnClientEvent:Connect(onNotice)
 	killFeed.OnClientEvent:Connect(onKillFeed)
-	timeUpdate.OnClientEvent:Connect(onTimeUpdate)
-
-	swordEquipped.OnClientEvent:Connect(function(id: string)
-		equippedId = id
-		refreshSwordButtons()
-	end)
 end
 
 return HudController

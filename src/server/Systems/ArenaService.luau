@@ -7,20 +7,16 @@
 -- false once you have your own arena model; the rest keeps working as long as
 -- that model contains parts named "ArenaSpawn".
 
-local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
-local Character = require(Shared:WaitForChild("Util"):WaitForChild("Character"))
 
 local ARENA = Config.ARENA
 local WORLD = Config.WORLD
 local RINGS = Config.TIME.RINGS
 
 local ArenaService = {}
-
-local spawnPoints: { CFrame } = {}
 
 local function makePart(name: string, size: Vector3, cframe: CFrame, parent: Instance): Part
 	local part = Instance.new("Part")
@@ -189,39 +185,42 @@ local function buildContainment(folder: Folder)
 	end
 end
 
-local function buildSpawns(folder: Folder)
-	-- One real SpawnLocation at the centre so Roblox's own respawn puts people
-	-- back inside the dome. Invisible, because the markers below are the thing
-	-- players should actually look at.
+-- One spawn pad at the dead centre of the dome. Roblox's own respawn uses it,
+-- so every life starts in the middle -- which is also the 3x time ring.
+local function buildSpawn(folder: Folder)
+	local pad = makePart(
+		"SpawnPad",
+		Vector3.new(0.3, 16, 16),
+		CFrame.new(ARENA.CENTER + Vector3.new(0, 2.3, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+		folder
+	)
+	pad.Color = Color3.fromRGB(120, 205, 255)
+	pad.Material = Enum.Material.Neon
+	pad.Transparency = 0.35
+	pad.CanCollide = false
+
+	local padShape = Instance.new("SpecialMesh")
+	padShape.MeshType = Enum.MeshType.Cylinder
+	padShape.Parent = pad
+
+	local glow = Instance.new("PointLight")
+	glow.Color = Color3.fromRGB(120, 200, 255)
+	glow.Brightness = 2
+	glow.Range = 24
+	glow.Parent = pad
+
 	local spawnLocation = Instance.new("SpawnLocation")
 	spawnLocation.Name = "ArenaSpawnLocation"
-	spawnLocation.Size = Vector3.new(12, 0.4, 12)
+	spawnLocation.Size = Vector3.new(14, 0.4, 14)
 	spawnLocation.CFrame = CFrame.new(ARENA.CENTER + Vector3.new(0, 3, 0))
 	spawnLocation.Anchored = true
 	spawnLocation.Transparency = 1
 	spawnLocation.CanCollide = false
-	-- Duration 0 means no forcefield, so spawn protection never lingers into a
-	-- fight. Neutral so it is not tied to a team.
+	-- Neutral so it is not tied to a team. Duration 0 because spawn protection
+	-- is handled by SwordService, which also drops it when you attack.
 	spawnLocation.Duration = 0
 	spawnLocation.Neutral = true
 	spawnLocation.Parent = folder
-
-	for index = 1, ARENA.SPAWN_COUNT do
-		local angle = (index - 1) / ARENA.SPAWN_COUNT * math.pi * 2
-		local offset = Vector3.new(math.cos(angle), 0, math.sin(angle)) * (ARENA.RADIUS * 0.78)
-		local position = ARENA.CENTER + offset + Vector3.new(0, 4, 0)
-
-		local marker = makePart(
-			"ArenaSpawn",
-			Vector3.new(4, 0.2, 4),
-			CFrame.lookAt(position, Vector3.new(ARENA.CENTER.X, position.Y, ARENA.CENTER.Z)),
-			folder
-		)
-		marker.Color = Color3.fromRGB(120, 200, 255)
-		marker.Material = Enum.Material.Neon
-		marker.Transparency = 0.5
-		marker.CanCollide = false
-	end
 end
 
 local function buildArena(): Folder
@@ -231,66 +230,10 @@ local function buildArena(): Folder
 	buildFloor(folder)
 	buildDome(folder)
 	buildContainment(folder)
-	buildSpawns(folder)
+	buildSpawn(folder)
 
 	folder.Parent = workspace
 	return folder
-end
-
---------------------------------------------------------------------------------
--- Movement
---------------------------------------------------------------------------------
-
-local function collectSpawns(root: Instance)
-	table.clear(spawnPoints)
-
-	for _, descendant in root:GetDescendants() do
-		if descendant:IsA("BasePart") and descendant.Name == "ArenaSpawn" then
-			-- Lift the spawn so the rig's feet clear the marker.
-			table.insert(spawnPoints, descendant.CFrame + Vector3.new(0, 3, 0))
-		end
-	end
-
-	if #spawnPoints == 0 then
-		warn("[ArenaService] no parts named ArenaSpawn found; falling back to arena centre")
-		table.insert(spawnPoints, CFrame.new(ARENA.CENTER + Vector3.new(0, 5, 0)))
-	end
-end
-
--- Spreads players across the spawn ring, starting at a random offset so the
--- same two people don't always begin next to each other.
-function ArenaService.teleportToArena(players: { Player })
-	local offset = math.random(0, math.max(#spawnPoints - 1, 0))
-
-	for index, player in players do
-		local rig = Character.rig(player.Character)
-		if not rig then
-			continue
-		end
-
-		local point = spawnPoints[((index + offset - 1) % #spawnPoints) + 1]
-		rig.character:PivotTo(point)
-		rig.root.AssemblyLinearVelocity = Vector3.zero
-	end
-end
-
--- Between matches everyone is placed back on the spawn ring, since there is
--- nowhere else to be.
-function ArenaService.teleportToSpawn(player: Player)
-	local rig = Character.rig(player.Character)
-	if not rig then
-		return
-	end
-
-	local point = spawnPoints[math.random(1, #spawnPoints)]
-	rig.character:PivotTo(point)
-	rig.root.AssemblyLinearVelocity = Vector3.zero
-end
-
-function ArenaService.teleportAllToSpawn()
-	for _, player in Players:GetPlayers() do
-		ArenaService.teleportToSpawn(player)
-	end
 end
 
 -- Horizontal distance from the arena centre, used for the scoring rings.
@@ -300,8 +243,6 @@ function ArenaService.distanceFromCenter(position: Vector3): number
 end
 
 function ArenaService.init()
-	local arena: Instance
-
 	if ARENA.GENERATE_PLACEHOLDER then
 		for _, name in { "Lobby", "Arena" } do
 			local existing = workspace:FindFirstChild(name)
@@ -311,12 +252,11 @@ function ArenaService.init()
 		end
 
 		clearDefaultScene()
-		arena = buildArena()
+		buildArena()
 	else
-		arena = workspace:WaitForChild("Arena")
+		-- A custom arena must supply its own SpawnLocation.
+		workspace:WaitForChild("Arena")
 	end
-
-	collectSpawns(arena)
 end
 
 return ArenaService
