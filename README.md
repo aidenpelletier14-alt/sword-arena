@@ -1,1 +1,131 @@
-# sword-arena
+# SwordArena
+
+A round-based Roblox sword fighting game. Classic slash-and-lunge combat in a
+last-one-standing arena, built server-authoritative from the start.
+
+Built with [Rojo](https://rojo.space) — the Luau lives in `src/` as real files
+and syncs into Roblox Studio.
+
+## Getting it running
+
+1. **Install the toolchain** (once, globally). The versions are pinned in
+   `rokit.toml`:
+
+   ```bash
+   rokit install
+   ```
+
+   If you don't have Rokit yet, get it from
+   [rojo-rbx/rokit](https://github.com/rojo-rbx/rokit), or install Rojo on its
+   own from [rojo.space](https://rojo.space).
+
+2. **Install the Rojo plugin in Studio** — run `rojo plugin install`, or get it
+   from the Roblox plugin marketplace.
+
+3. **Start syncing** from this folder:
+
+   ```bash
+   rojo serve
+   ```
+
+4. **In Studio**: open a new baseplate, open the Rojo plugin, click Connect.
+   The `src/` tree appears under ReplicatedStorage, ServerScriptService and
+   StarterPlayer.
+
+5. **Press Play.** The lobby and arena build themselves, so there is nothing to
+   model before you can test. You need two players for a match to start, so use
+   **Test → Clients and Servers → 2 players** rather than solo Play.
+
+## How to play
+
+- Click to **slash** (25 damage).
+- Double-click to **lunge** (50 damage, leaps forward, longer cooldown).
+- Last fighter standing wins the round. Die and you respawn in the lobby as a
+  spectator until the next match.
+
+## How it is put together
+
+```text
+src/shared   → ReplicatedStorage/Shared    types, config, remote registry
+src/server   → ServerScriptService/Server  authoritative game systems
+src/client   → StarterPlayerScripts/Client input, effects, HUD
+```
+
+Both entry points use a two-phase bootstrap: every module's `init()` runs
+first, then every `start()`. That way `start()` can assume everything else has
+finished wiring itself up. New systems are picked up automatically — drop a
+ModuleScript into `src/server/Systems/` or `src/client/Controllers/` that
+returns a table with `init` and/or `start`.
+
+### The systems
+
+| Module | Job |
+| --- | --- |
+| `server/Systems/SwordService` | Builds the sword, validates swings, runs hit detection, applies damage, credits kills |
+| `server/Systems/RoundService` | The match loop: intermission → fight → winner → lobby |
+| `server/Systems/ArenaService` | Generates the lobby and arena, holds spawn points, teleports players |
+| `server/Systems/StatsService` | Session-only leaderstats (Kills, Wins) |
+| `client/Controllers/SwordController` | Mouse input, swing animation and sound, hit feedback |
+| `client/Controllers/HudController` | Round timer, fighters-left counter, winner banner, kill feed |
+
+### Why the client has no authority
+
+The client sends exactly one thing: `"Slash"` or `"Lunge"`. It does not send a
+target, a position, or a damage number. The server runs the hitbox itself
+(`workspace:GetPartBoundsInBox` in front of the attacker, plus a raycast so
+swings don't pass through walls), enforces the cooldowns, and checks the sword
+is really equipped.
+
+So the worst an exploiter can do by rewriting `SwordController` is swing at the
+legal rate, from wherever they legitimately are. They cannot pick a victim,
+reach further, hit harder, or swing faster. Requests that break the rules are
+dropped silently rather than punished, because a laggy player and a cheater
+look identical from the server's side.
+
+## Tuning it
+
+Almost everything you'd want to change is in `src/shared/Config.luau`: damage,
+cooldowns, hitbox size and reach, lunge power, round and intermission length,
+minimum players, arena size and spawn count.
+
+## Replacing the placeholder art
+
+The arena, the lobby and the sword are all generated in code so the game is
+playable before you build anything.
+
+- **Your own arena**: build it in Studio, name the model `Arena`, put parts
+  named `ArenaSpawn` where fighters should start, and set
+  `ARENA.GENERATE_PLACEHOLDER = false` in `Config.luau`.
+- **Your own sword**: replace the parts in `SwordService.buildSword()` with a
+  `MeshPart` handle. Keep it named `Handle`, and expect to nudge `tool.Grip`
+  until the blade sits right in the hand.
+- **Sounds and animations**: the IDs in `Config.ASSETS` are the classic Roblox
+  sword assets. All of them are optional — if one fails to load the game still
+  plays, just without that sound or pose. Swap in your own uploads any time.
+
+## Checks
+
+```bash
+stylua src
+```
+
+```bash
+selene src
+```
+
+```bash
+rojo sourcemap default.project.json --output sourcemap.json
+```
+
+CI runs the formatter and linter on every push and pull request.
+
+## Known rough edges
+
+- A draw is possible: if the clock runs out with several fighters alive, nobody
+  gets the win. The tiebreak is a clearly marked block at the end of
+  `RoundService.runMatch()` if you want most-kills or sudden-death instead.
+- Combat logic lives inside `SwordService` alongside the Roblox API calls, so
+  it can't be unit-tested as-is. Pulling the cooldown and hitbox maths into a
+  pure module in `src/shared/` is the natural next step if you want TestEZ
+  coverage.
+- Nothing is saved. Kills and Wins reset when a player leaves, by design.

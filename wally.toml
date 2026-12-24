@@ -1,0 +1,10 @@
+[package]
+name = "you/sword-arena"
+version = "0.1.0"
+registry = "https://github.com/UpliftGames/wally-index"
+realm = "shared"
+
+[dependencies]
+# Nothing needed yet. Examples for later:
+# Trove = "sleitnick/trove@1"
+# Promise = "evaera/promise@4"

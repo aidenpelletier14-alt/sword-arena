@@ -1,0 +1,78 @@
+--!strict
+-- Single source of truth for remote instances.
+--
+-- The server creates the folder and every remote inside it during init, before
+-- any system starts. Clients call get() which waits for them. Keeping the names
+-- in one table means a typo is a type error, not a silent runtime nil.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local FOLDER_NAME = "Remotes"
+
+-- Annotated with an indexer so `for name in EVENTS` yields `string` rather than
+-- `unknown`: a table written with fixed keys gets a struct type, which the
+-- strict type-checker refuses to iterate as strings.
+local EVENTS: { [string]: boolean } = {
+	-- client -> server: "I pressed the mouse". Carries only the swing kind;
+	-- the server decides whether it lands and on whom.
+	RequestSwing = true,
+	-- server -> clients: play the swing animation/sound on a character.
+	SwingEffect = true,
+	-- server -> one client: your swing connected, shake the screen.
+	HitConfirm = true,
+	-- server -> clients: round phase/timer changed.
+	RoundState = true,
+	-- server -> clients: somebody died.
+	KillFeed = true,
+}
+
+local Remotes = {}
+
+local function folder(): Folder
+	if RunService:IsServer() then
+		local existing = ReplicatedStorage:FindFirstChild(FOLDER_NAME)
+		if existing and existing:IsA("Folder") then
+			return existing
+		end
+
+		local created = Instance.new("Folder")
+		created.Name = FOLDER_NAME
+		created.Parent = ReplicatedStorage
+		return created
+	end
+
+	return ReplicatedStorage:WaitForChild(FOLDER_NAME) :: Folder
+end
+
+-- Server only. Call once during bootstrap.
+function Remotes.build()
+	assert(RunService:IsServer(), "Remotes.build() is server-only")
+
+	local parent = folder()
+	for name in EVENTS do
+		if not parent:FindFirstChild(name) then
+			local remote = Instance.new("RemoteEvent")
+			remote.Name = name
+			remote.Parent = parent
+		end
+	end
+end
+
+function Remotes.get(name: string): RemoteEvent
+	assert(EVENTS[name], `unknown remote "{name}"`)
+
+	local parent = folder()
+	if RunService:IsServer() then
+		local remote = parent:FindFirstChild(name)
+		assert(
+			remote and remote:IsA("RemoteEvent"),
+			`remote "{name}" missing; call Remotes.build() first`
+		)
+		return remote
+	end
+
+	return parent:WaitForChild(name) :: RemoteEvent
+end
+
+return Remotes

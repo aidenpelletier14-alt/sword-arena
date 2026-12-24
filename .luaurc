@@ -1,0 +1,9 @@
+{
+	"languageMode": "strict",
+	"lint": {
+		"*": true,
+		"LocalShadow": true,
+		"LocalUnused": true
+	},
+	"globals": ["workspace", "game", "script", "shared", "plugin"]
+}

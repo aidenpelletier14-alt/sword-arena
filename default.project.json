@@ -1,0 +1,38 @@
+{
+  "name": "SwordArena",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "Shared": {
+        "$path": "src/shared"
+      }
+    },
+    "ServerScriptService": {
+      "Server": {
+        "$path": "src/server"
+      }
+    },
+    "StarterPlayer": {
+      "StarterPlayerScripts": {
+        "Client": {
+          "$path": "src/client"
+        }
+      }
+    },
+    "Workspace": {
+      "$properties": {
+        "FilteringEnabled": true
+      }
+    },
+    "Lighting": {
+      "$properties": {
+        "Ambient": [0.35, 0.35, 0.4],
+        "OutdoorAmbient": [0.5, 0.5, 0.55],
+        "Brightness": 2,
+        "ClockTime": 15.5,
+        "GlobalShadows": true,
+        "Technology": "Future"
+      }
+    }
+  }
+}
