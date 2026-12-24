@@ -23,6 +23,17 @@ Remotes.build()
 
 local Systems = script:WaitForChild("Systems")
 
+-- Every failure is collected and published as an attribute, which the HUD
+-- shows on screen in Studio. A warning in Output alone is too easy to miss:
+-- the game just looks half-built with no explanation.
+local startupErrors: { string } = {}
+
+local function report(message: string)
+	warn(`[SwordArena] {message}`)
+	table.insert(startupErrors, message)
+	ReplicatedStorage:SetAttribute("StartupErrors", table.concat(startupErrors, "\n"))
+end
+
 -- Auto-discovery: dropping a new file into Systems/ is enough to load it, no
 -- registration list to keep in sync. The cast is what that costs — `require`
 -- on a path the type-checker cannot resolve statically is an error in strict
@@ -42,7 +53,7 @@ for _, child in Systems:GetChildren() do
 		if ok and typeof(result) == "table" then
 			loaded[child.Name] = result
 		else
-			warn(`[SwordArena] could not load {child.Name}: {result}`)
+			report(`could not load {child.Name}: {result}`)
 		end
 	end
 end
@@ -51,8 +62,15 @@ for name, system in loaded do
 	if typeof(system.init) == "function" then
 		local ok, err = pcall(system.init)
 		if not ok then
-			warn(`[SwordArena] {name}.init() failed: {err}`)
+			report(`{name}.init() failed: {err}`)
 		end
+	end
+end
+
+local arena = loaded.ArenaService
+if arena and typeof(arena.failures) == "function" then
+	for _, failure in arena.failures() do
+		report(failure)
 	end
 end
 
@@ -61,7 +79,7 @@ for name, system in loaded do
 		task.spawn(function()
 			local ok, err = pcall(system.start)
 			if not ok then
-				warn(`[SwordArena] {name}.start() failed: {err}`)
+				report(`{name}.start() failed: {err}`)
 			end
 		end)
 	end

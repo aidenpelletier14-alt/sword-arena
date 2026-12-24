@@ -113,7 +113,6 @@ local function pushState(player: Player)
 	local snapshot: Types.PlayerSnapshot = {
 		time = math.floor(TimeService.totalFor(player)),
 		multiplier = TimeService.multiplierFor(player),
-		aliveFor = TimeService.aliveForSeconds(player),
 		alive = Character.isAlive(player.Character),
 		safe = (function(): boolean
 			local rig = Character.rig(player.Character)
@@ -139,7 +138,7 @@ end
 local function buildSword(stats: SwordStats): Tool
 	local tool = Instance.new("Tool")
 	tool.Name = "Sword"
-	tool.ToolTip = `{stats.displayName} — click to slash, double-click to lunge`
+	tool.ToolTip = `{stats.displayName} — click to slash, double-click for a heavy strike`
 	tool.RequiresHandle = true
 	tool.CanBeDropped = false
 	-- Blade up, not out. With an identity grip the handle's -Z (the blade)
@@ -531,26 +530,6 @@ local function consumeCooldown(player: Player, kind: SwingKind, stats: SwordStat
 	return true
 end
 
-local function applyLungeImpulse(rig: Character.Rig, stats: SwordStats)
-	local attachment = Instance.new("Attachment")
-	attachment.Name = "LungeAttachment"
-	attachment.Parent = rig.root
-
-	local push = Instance.new("LinearVelocity")
-	push.Name = "LungeImpulse"
-	push.Attachment0 = attachment
-	push.RelativeTo = Enum.ActuatorRelativeTo.World
-	push.MaxForce = 1e5
-	push.VectorVelocity = rig.root.CFrame.LookVector * stats.lungeVelocity
-		+ Vector3.new(0, stats.lungeVelocity * 0.35, 0)
-	push.Parent = rig.root
-
-	task.delay(0.18, function()
-		push:Destroy()
-		attachment:Destroy()
-	end)
-end
-
 local function onSwingRequested(player: Player, rawKind: unknown)
 	if rawKind ~= "Slash" and rawKind ~= "Lunge" then
 		return
@@ -591,15 +570,8 @@ local function onSwingRequested(player: Player, rawKind: unknown)
 
 	swingEffect:FireAllClients(rig.character, kind)
 
-	if kind == "Lunge" then
-		applyLungeImpulse(rig, stats)
-		-- The classic lunge lands at the end of the thrust, not the start.
-		task.wait(0.15)
-		if not Character.isAlive(player.Character) then
-			return
-		end
-		rig = Character.rig(player.Character) or rig
-	end
+	-- A double-click is a heavy strike: more damage and a longer cooldown, and
+	-- it lands where you stand. It used to throw you forward as a dash.
 
 	local damage = if kind == "Lunge" then stats.lungeDamage else stats.slashDamage
 	local targets = findTargets(player, rig, stats)

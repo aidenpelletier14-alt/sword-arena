@@ -1,7 +1,7 @@
 --!strict
--- "Time" is both the score and the currency: one point per second you stay
--- alive inside the dome, multiplied by the ring you are standing in, and spent
--- on unlocking swords.
+-- "Time" is both the score and the currency: one point for every second you
+-- are alive, multiplied by the band you are standing in out on the floor, and
+-- spent on unlocking swords.
 --
 -- This system owns the balance. SwordService asks it to spend, and never
 -- writes a total itself, so there is exactly one place where time can be
@@ -23,7 +23,6 @@ local ARENA = Config.ARENA
 local TimeService = {}
 
 local totals: { [Player]: number } = {}
-local aliveSince: { [Player]: number } = {}
 
 -- Set by whoever wants telling when a player's numbers move, so the HUD can be
 -- pushed without this system knowing what a HUD is.
@@ -69,21 +68,19 @@ function TimeService.totalFor(player: Player): number
 	return totals[player] or 0
 end
 
--- Seconds the player's current life has lasted, or 0 if they are dead.
-function TimeService.aliveForSeconds(player: Player): number
-	local since = aliveSince[player]
-	if not since or not Character.isAlive(player.Character) then
-		return 0
-	end
-	return os.clock() - since
-end
-
+-- 1x on the plaza or anywhere outside the dome; the band's multiplier out on
+-- the floor.
 function TimeService.multiplierFor(player: Player): number
 	local rig = Character.rig(player.Character)
-	if not rig or not inArena(rig.root.Position) then
+	if not rig then
 		return 1
 	end
-	return multiplierAt(rig.root.Position)
+
+	local position = rig.root.Position
+	if not inArena(position) or ArenaService.isSafe(position) then
+		return 1
+	end
+	return multiplierAt(position)
 end
 
 -- Deducts `amount` and returns true, or returns false and changes nothing.
@@ -110,28 +107,15 @@ end
 
 local function tick()
 	for _, player in Players:GetPlayers() do
-		local rig = Character.rig(player.Character)
-		if not rig then
+		if not Character.isAlive(player.Character) then
 			continue
 		end
 
-		if not inArena(rig.root.Position) then
-			continue
-		end
-
-		-- The plaza pays nothing. Stepping off it is what earns.
-		if ArenaService.isSafe(rig.root.Position) then
-			continue
-		end
-
-		local multiplier = multiplierAt(rig.root.Position)
-		local total = (totals[player] or 0) + TIME.PER_SECOND * multiplier
+		local total = (totals[player] or 0) + TIME.PER_SECOND * TimeService.multiplierFor(player)
 		totals[player] = total
 		StatsService.setTime(player, total)
 	end
 
-	-- Everyone gets a push every tick, alive or not, so the alive timer on a
-	-- dead player's screen stops rather than freezing at its last value.
 	for _, player in Players:GetPlayers() do
 		notify(player)
 	end
@@ -139,15 +123,6 @@ end
 
 local function watch(player: Player)
 	totals[player] = totals[player] or 0
-
-	player.CharacterAdded:Connect(function()
-		aliveSince[player] = os.clock()
-		notify(player)
-	end)
-
-	if player.Character then
-		aliveSince[player] = os.clock()
-	end
 end
 
 function TimeService.init()
@@ -160,7 +135,6 @@ end
 function TimeService.start()
 	Players.PlayerRemoving:Connect(function(player)
 		totals[player] = nil
-		aliveSince[player] = nil
 	end)
 
 	while true do

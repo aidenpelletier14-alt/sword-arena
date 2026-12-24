@@ -28,23 +28,24 @@ player drops straight into the dome, armed.
 
 ## How to play
 
-- Click to **slash**, double-click to **lunge** — more damage, leaps forward,
-  longer cooldown.
-- **Time** is the score and the currency: 1 per second alive inside the dome.
-  Stand in the orange ring (120 studs out) for **2x**, the gold centre
-  (50 studs) for **3x**. The HUD
-  shows how long this life has lasted and your banked total.
+- Click to **slash**, double-click for a **heavy strike** — more damage and a
+  longer cooldown. It hits where you stand; it does not move you.
+- **Time** is your currency, shown at the top of the screen. You earn 1 for
+  every second you are alive, anywhere. Out on the floor the band you stand
+  in multiplies it — **2x** past 50 studs (green), **3x** past 75 (red) — so
+  the further you go from safety, the faster it comes in.
 - Buy swords two ways: the **SWORDS** tab on the right edge of the screen, or
   by walking up to the podium holding it on the plaza and pressing the prompt.
   Both go through the same server-side check. Purchases last for the session.
-- You spawn on the **plaza** in the middle. It is a safe zone: nobody can hurt
-  you and you cannot hurt anyone, and no time is earned. Step off it and PvP
-  is live — the HUD switches from SAFE ZONE to PVP ENABLED. You also get 3
-  seconds of spawn protection, which drops the moment you swing.
+- You spawn standing on the glass pad in the middle of the **plaza**, under a
+  shimmering safe-zone bubble. Inside it nobody can hurt you and you cannot
+  hurt anyone. Step outside and PvP is live — the HUD switches from SAFE ZONE
+  to PVP ENABLED. You also get 3 seconds of spawn protection, which drops the
+  moment you swing.
 
 ### The swords
 
-| Sword | Cost | Slash | Lunge | Cooldown | Look | Effect |
+| Sword | Cost | Slash | Heavy | Cooldown | Look | Effect |
 | --- | --- | --- | --- | --- | --- | --- |
 | Regular | free | 25 | 50 | 0.50s | Silver blade, gold crossguard, wrapped grip | — |
 | Fire | 500 | 38 | 70 | 0.60s | Dark red blade wreathed in flame | Burns the target: 6 damage/sec for 4s |
@@ -108,12 +109,12 @@ second; dome size and density; spawn protection.
 The dome and the sword models are generated in code so the game is playable
 before you build anything.
 
-- **The arena** is 200 studs across with a solid 15-stud ice wall around the
-  rim, and a glass roof springing from the top of it: one flat pane per
-  lattice cell, since Roblox has no curved surface. The glass is solid, so
-  there is no way out over the top either. `DOME_RIBS` and `DOME_SEGMENTS`
-  set how smooth the roof looks and roughly double the part count between
-  them. The whole place comes to about 940 anchored parts.
+- **The arena** has a 100-stud radius (200 across) with a solid 15-stud ice
+  wall around the rim, and a glass roof springing from the top of it: one
+  flat pane per lattice cell, since Roblox has no curved surface. The glass is
+  solid, so there is no way out over the top either. `DOME_RIBS` and
+  `DOME_SEGMENTS` set how smooth the roof looks. The whole place comes to
+  about 680 anchored parts.
 - **The Christmas dressing** — trees, candy canes, presents, fairy lights and
   the snowfall emitter — is all in `buildDecorations()` and
   `buildTree()`/`buildGift()`/`buildCandyCane()`. Delete the call to drop the
@@ -150,6 +151,29 @@ selene src
 
 CI runs both on every push and pull request.
 
+A smoke test actually **executes** the server systems and the client HUD
+against a Rojo-built place, using [Lune](https://lune-org.github.io/docs) to
+stand in for Roblox. Lune checks every property name and enum value against
+the real Roblox API, so it catches the runtime errors a type-checker cannot —
+a misspelt property, a wrong enum, a call Roblox will refuse:
+
+```bash
+rojo build default.project.json -o smoke.rbxl
+```
+
+```bash
+lune run tools/smoke.luau smoke.rbxl
+```
+
+```bash
+lune run tools/smoke.luau smoke.rbxl client
+```
+
+The server run starts from a workspace that looks like a fresh *File → New →
+Baseplate* place, then checks that the default baseplate and spawn are gone,
+Terrain is untouched, the arena and podiums exist, and the spawn pad is solid
+and flush with the deck.
+
 ## Known rough edges
 
 - Nothing is saved. Time, kills and unlocked swords all reset when a player
@@ -163,9 +187,10 @@ CI runs both on every push and pull request.
   every frame from the server; doing it in a client controller instead would
   be nearly free, and is the right way if you want the motion.
 - Each module is required inside its own `pcall`, so a stale ModuleScript left
-  behind in Studio warns and is skipped rather than killing the whole server
-  script. If a system is missing in game, check the server Output for
-  `could not load`.
+  behind in Studio is skipped rather than killing the whole server script.
+- In Studio, **any server startup failure is printed in red in the top-left
+  corner of the screen**, not just in Output. If the game ever looks
+  half-built, that text is the first thing to read.
 - `CharacterAutoLoads` is switched off during bootstrap and back on once every
   system has started, so nobody is placed before the dome exists. If a system
   hangs in `init()`, nobody spawns at all — look for a warning in the server

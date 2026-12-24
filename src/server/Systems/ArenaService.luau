@@ -25,9 +25,21 @@ local ArenaService = {}
 -- than left to Roblox's choice, so nothing else in the place can win the spawn.
 local arenaSpawn: SpawnLocation? = nil
 
+-- Anything that went wrong building the world, for the bootstrap to surface.
+local buildFailures: { string } = {}
+
+function ArenaService.failures(): { string }
+	return buildFailures
+end
+
 -- Height of the walkable floor surface, in world Y.
 local FLOOR_TOP = ARENA.CENTER.Y + 2
 local PLAZA_TOP = FLOOR_TOP + 1.5
+
+-- The spawn pad's top sits exactly on the plaza deck. Roblox places a new
+-- character standing on a SpawnLocation's top face, so with the pad flush and
+-- solid you appear on your feet -- no drop.
+local PAD_HEIGHT = 1
 
 --------------------------------------------------------------------------------
 -- Building blocks
@@ -78,25 +90,36 @@ end
 -- Clearing Roblox's default scene
 --------------------------------------------------------------------------------
 
--- A new baseplate place ships with a 512-stud Baseplate and a SpawnLocation
+-- A new baseplate place ships with a 2048-stud Baseplate and a SpawnLocation
 -- sitting on it. Both are deleted so the arena is the only thing in the world.
 --
--- The Baseplate is found by class and size as well as by name, so a renamed
--- one still goes. Anything inside the Arena folder is left alone.
+-- Terrain is skipped by class before anything else is looked at. It inherits
+-- from BasePart and reports a huge Size, so a rule like "delete any part over
+-- 400 studs" matches it -- and Roblox throws on Terrain:Destroy(). That error
+-- used to abort this whole function, and with it the arena build, which is
+-- why the dome never appeared. Each delete is also wrapped, so no single
+-- locked instance can stop the world from being built again.
 local function clearDefaultScene()
 	if not WORLD.CLEAR_DEFAULT_BASEPLATE then
 		return
 	end
 
 	for _, child in workspace:GetChildren() do
-		if child.Name == "Arena" then
+		if child:IsA("Terrain") or child:IsA("Camera") or child.Name == "Arena" then
 			continue
 		end
 
-		if child:IsA("SpawnLocation") then
-			child:Destroy()
-		elseif child:IsA("BasePart") and (child.Name == "Baseplate" or child.Size.X >= 400) then
-			child:Destroy()
+		local isDefaultSpawn = child:IsA("SpawnLocation")
+		local isBaseplate = child:IsA("BasePart")
+			and (child.Name == "Baseplate" or child.Size.X >= 400)
+
+		if isDefaultSpawn or isBaseplate then
+			local ok, err = pcall(function()
+				child:Destroy()
+			end)
+			if not ok then
+				warn(`[SwordArena] could not remove {child:GetFullName()}: {err}`)
+			end
 		end
 	end
 end
@@ -129,43 +152,60 @@ end
 -- Safe plaza
 --------------------------------------------------------------------------------
 
--- The spawn. No PvP and no time earned while you stand on it, which is what
--- makes stepping off it a decision.
+-- The spawn and safe zone. No PvP in either direction while you stand on it,
+-- which is what makes stepping off a decision.
 local function buildPlaza(folder: Folder)
+	-- Glowing rim: a neon disc a little wider than the deck, sitting under it,
+	-- so only a bright band shows around the edge.
+	local rim = makeDisc("PlazaRim", ARENA.PLAZA_RADIUS + 1.2, FLOOR_TOP + 0.6, 1.2, folder)
+	rim.Color = Color3.fromRGB(110, 200, 255)
+	rim.Material = Enum.Material.Neon
+	rim.CanCollide = false
+
 	local deck = makeDisc("PlazaDeck", ARENA.PLAZA_RADIUS, FLOOR_TOP + 0.75, 1.5, folder)
-	deck.Color = Color3.fromRGB(56, 72, 102)
+	deck.Color = Color3.fromRGB(40, 52, 78)
 	deck.Material = Enum.Material.Marble
 
-	local trim = makeDisc("PlazaTrim", ARENA.PLAZA_RADIUS - 3, PLAZA_TOP + 0.05, 0.3, folder)
-	trim.Color = Color3.fromRGB(120, 205, 255)
-	trim.Material = Enum.Material.Neon
-	trim.Transparency = 0.25
-	trim.CanCollide = false
+	-- Inlaid ring halfway out, so the deck is not one flat colour.
+	local inlay = makeDisc("PlazaInlay", ARENA.PLAZA_RADIUS * 0.55, PLAZA_TOP + 0.02, 0.1, folder)
+	inlay.Color = Color3.fromRGB(64, 82, 120)
+	inlay.Material = Enum.Material.Marble
+	inlay.CanCollide = false
 
-	local glow = Instance.new("PointLight")
-	glow.Color = Color3.fromRGB(130, 200, 255)
-	glow.Brightness = 3
-	glow.Range = 60
-	glow.Parent = trim
+	-- The safe zone made visible: a shimmering bubble over the plaza. The
+	-- lower half sits below the floor and is never seen.
+	local bubble = makePart(
+		"SafeZoneBubble",
+		Vector3.new(ARENA.PLAZA_RADIUS * 2, ARENA.PLAZA_RADIUS * 2, ARENA.PLAZA_RADIUS * 2),
+		CFrame.new(ARENA.CENTER.X, PLAZA_TOP, ARENA.CENTER.Z),
+		folder
+	)
+	bubble.Shape = Enum.PartType.Ball
+	bubble.Material = Enum.Material.ForceField
+	bubble.Color = Color3.fromRGB(120, 200, 255)
+	bubble.Transparency = 0.35
+	bubble.CanCollide = false
+	bubble.CanQuery = false
+	bubble.CastShadow = false
 
-	-- A ring of lamp posts marking the edge, so the safe line is obvious from
-	-- anywhere in the arena.
-	for index = 1, 12 do
-		local spot = around(ARENA.PLAZA_RADIUS - 1.5, index, 12)
+	-- Lamp posts around the edge, alternating Christmas red and green.
+	local posts = 10
+	for index = 1, posts do
+		local spot = around(ARENA.PLAZA_RADIUS - 1.6, index, posts)
 
 		local post = makePart(
 			`PlazaPost{index}`,
-			Vector3.new(0.8, 9, 0.8),
-			CFrame.new(Vector3.new(spot.X, PLAZA_TOP + 4.5, spot.Z)),
+			Vector3.new(0.7, 8, 0.7),
+			CFrame.new(Vector3.new(spot.X, PLAZA_TOP + 4, spot.Z)),
 			folder
 		)
-		post.Color = Color3.fromRGB(38, 44, 60)
+		post.Color = Color3.fromRGB(32, 38, 54)
 		post.Material = Enum.Material.Metal
 
 		local lamp = makePart(
 			`PlazaLamp{index}`,
-			Vector3.new(1.8, 1.8, 1.8),
-			CFrame.new(Vector3.new(spot.X, PLAZA_TOP + 9.6, spot.Z)),
+			Vector3.new(1.6, 1.6, 1.6),
+			CFrame.new(Vector3.new(spot.X, PLAZA_TOP + 8.6, spot.Z)),
 			folder
 		)
 		lamp.Shape = Enum.PartType.Ball
@@ -178,22 +218,53 @@ local function buildPlaza(folder: Folder)
 		local bulb = Instance.new("PointLight")
 		bulb.Color = lamp.Color
 		bulb.Brightness = 2
-		bulb.Range = 22
+		bulb.Range = 18
 		bulb.Parent = lamp
 	end
 
+	-- The pad itself. Solid and visible, top flush with the deck, so a new
+	-- character stands on it from the first frame.
 	local spawnLocation = Instance.new("SpawnLocation")
 	spawnLocation.Name = "ArenaSpawnLocation"
-	spawnLocation.Size = Vector3.new(16, 0.4, 16)
-	spawnLocation.CFrame = CFrame.new(ARENA.CENTER.X, PLAZA_TOP + 0.5, ARENA.CENTER.Z)
+	spawnLocation.Size = Vector3.new(10, PAD_HEIGHT, 10)
+	spawnLocation.CFrame = CFrame.new(ARENA.CENTER.X, PLAZA_TOP + PAD_HEIGHT / 2, ARENA.CENTER.Z)
 	spawnLocation.Anchored = true
-	spawnLocation.Transparency = 1
-	spawnLocation.CanCollide = false
+	spawnLocation.CanCollide = true
+	spawnLocation.Color = Color3.fromRGB(150, 215, 255)
+	spawnLocation.Material = Enum.Material.Glass
+	spawnLocation.Transparency = 0.15
+	spawnLocation.TopSurface = Enum.SurfaceType.Smooth
+	spawnLocation.BottomSurface = Enum.SurfaceType.Smooth
 	-- Duration 0 because spawn protection is handled by SwordService, which
 	-- also drops it when you attack. Neutral so it is not tied to a team.
 	spawnLocation.Duration = 0
 	spawnLocation.Neutral = true
 	spawnLocation.Parent = folder
+
+	local padGlow = Instance.new("PointLight")
+	padGlow.Color = Color3.fromRGB(150, 215, 255)
+	padGlow.Brightness = 3
+	padGlow.Range = 20
+	padGlow.Parent = spawnLocation
+
+	-- A floating sign over the pad so nobody wonders where they are.
+	local sign = Instance.new("BillboardGui")
+	sign.Name = "SafeZoneSign"
+	sign.Size = UDim2.fromScale(18, 3)
+	sign.StudsOffsetWorldSpace = Vector3.new(0, 16, 0)
+	sign.MaxDistance = 250
+	sign.Adornee = spawnLocation
+	sign.Parent = spawnLocation
+
+	local text = Instance.new("TextLabel")
+	text.BackgroundTransparency = 1
+	text.Size = UDim2.fromScale(1, 1)
+	text.Font = Enum.Font.GothamBlack
+	text.TextScaled = true
+	text.TextColor3 = Color3.fromRGB(140, 235, 160)
+	text.TextStrokeTransparency = 0.3
+	text.Text = "SAFE ZONE"
+	text.Parent = sign
 
 	arenaSpawn = spawnLocation
 end
@@ -203,7 +274,7 @@ end
 --------------------------------------------------------------------------------
 
 local function buildWall(folder: Folder)
-	local segments = 48
+	local segments = 36
 	local height = ARENA.WALL_HEIGHT
 
 	for index = 1, segments do
@@ -438,14 +509,14 @@ end
 
 local function buildDecorations(folder: Folder)
 	-- Trees and candy canes just inside the wall, out of the fighting lanes.
-	local treeCount = 16
+	local treeCount = 12
 	for index = 1, treeCount do
-		local spot = around(ARENA.RADIUS - 16, index, treeCount)
-		buildTree(Vector3.new(spot.X, FLOOR_TOP, spot.Z), 1.6 + (index % 3) * 0.35, folder)
+		local spot = around(ARENA.RADIUS * 0.88, index, treeCount)
+		buildTree(Vector3.new(spot.X, FLOOR_TOP, spot.Z), 1.1 + (index % 3) * 0.25, folder)
 	end
 
-	for index = 1, 12 do
-		local spot = around(ARENA.RADIUS - 34, index, 12)
+	for index = 1, 8 do
+		local spot = around(ARENA.RADIUS * 0.7, index + 0.5, 8)
 		buildCandyCane(Vector3.new(spot.X, FLOOR_TOP, spot.Z), folder)
 	end
 
@@ -456,8 +527,9 @@ local function buildDecorations(folder: Folder)
 		Color3.fromRGB(72, 108, 196),
 		Color3.fromRGB(236, 196, 84),
 	}
-	for index = 1, 18 do
-		local spot = around(ARENA.PLAZA_RADIUS + 14 + (index % 4) * 9, index, 18)
+	local giftRing = (ARENA.PLAZA_RADIUS + ARENA.RADIUS * 0.7) / 2
+	for index = 1, 14 do
+		local spot = around(giftRing + (index % 3 - 1) * 5, index, 14)
 		buildGift(
 			Vector3.new(spot.X, FLOOR_TOP, spot.Z),
 			3 + (index % 3),
@@ -470,7 +542,7 @@ local function buildDecorations(folder: Folder)
 	-- whole floor, is far cheaper than scattering emitters around.
 	local sky = makePart(
 		"Snowfall",
-		Vector3.new(ARENA.RADIUS * 1.6, 1, ARENA.RADIUS * 1.6),
+		Vector3.new(ARENA.RADIUS * 1.5, 1, ARENA.RADIUS * 1.5),
 		CFrame.new(
 			ARENA.CENTER.X,
 			FLOOR_TOP + ARENA.WALL_HEIGHT + ARENA.RADIUS * 0.75,
@@ -483,7 +555,7 @@ local function buildDecorations(folder: Folder)
 
 	local snow = Instance.new("ParticleEmitter")
 	snow.Name = "Snow"
-	snow.Rate = 160
+	snow.Rate = 90
 	snow.Lifetime = NumberRange.new(9, 14)
 	snow.Speed = NumberRange.new(10, 18)
 	snow.SpreadAngle = Vector2.new(12, 12)
@@ -505,11 +577,30 @@ local function buildArena(): Folder
 	local folder = Instance.new("Folder")
 	folder.Name = "Arena"
 
-	buildFloor(folder)
-	buildPlaza(folder)
-	buildWall(folder)
-	buildRoof(folder)
-	buildDecorations(folder)
+	-- Each stage on its own, so a fault in the decorations cannot cost you
+	-- the floor or the spawn. The spawn stages go first for the same reason.
+	-- Named fields, not { name, fn } pairs: Luau has no tuple types, so a
+	-- table type like { string, (Folder) -> () } is a syntax error.
+	local stages: { { name: string, build: (Folder) -> () } } = {
+		{ name = "floor", build = buildFloor },
+		{ name = "plaza", build = buildPlaza },
+		{ name = "wall", build = buildWall },
+		{ name = "roof", build = buildRoof },
+		{ name = "decorations", build = buildDecorations },
+	}
+
+	for _, stage in stages do
+		-- Annotated `string?` so pcall's second return value is typed: on a
+		-- function that returns nothing, pcall hands back only a boolean.
+		local ok, err = pcall(function(): string?
+			stage.build(folder)
+			return nil
+		end)
+		if not ok then
+			warn(`[SwordArena] arena stage "{stage.name}" failed: {err}`)
+			table.insert(buildFailures, `arena {stage.name}: {err}`)
+		end
+	end
 
 	folder.Parent = workspace
 	return folder
@@ -545,7 +636,7 @@ end
 -- what swords exist.
 function ArenaService.podiumCFrames(count: number): { CFrame }
 	local spots: { CFrame } = {}
-	local radius = ARENA.PLAZA_RADIUS - 13
+	local radius = ARENA.PLAZA_RADIUS * 0.6
 
 	for index = 1, count do
 		-- Offset by a half step so no podium sits directly on the spawn.

@@ -39,13 +39,14 @@ local INK = {
 
 local HudController = {}
 
+local RunService = game:GetService("RunService")
+
 local killFeed: RemoteEvent
 local playerState: RemoteEvent
 local notice: RemoteEvent
 local requestSword: RemoteEvent
 
 local zoneLabel: TextLabel
-local aliveLabel: TextLabel
 local timeLabel: TextLabel
 local multiplierLabel: TextLabel
 local noticeLabel: TextLabel
@@ -155,11 +156,6 @@ local function formatTime(value: number): string
 		return string.format("%.1fk", value / 1000)
 	end
 	return tostring(math.floor(value))
-end
-
-local function formatClock(seconds: number): string
-	local whole = math.max(0, math.floor(seconds))
-	return string.format("%d:%02d", whole // 60, whole % 60)
 end
 
 --------------------------------------------------------------------------------
@@ -403,10 +399,12 @@ end
 --------------------------------------------------------------------------------
 
 local function buildTop(gui: ScreenGui)
+	-- Just the balance. Time is what you spend on swords, so it is the one
+	-- number that needs to be big.
 	local holder = block("Readout", gui, INK.panel)
 	holder.AnchorPoint = Vector2.new(0.5, 0)
 	holder.Position = UDim2.fromScale(0.5, 0.025)
-	holder.Size = UDim2.fromScale(0.22, 0.13)
+	holder.Size = UDim2.fromScale(0.2, 0.085)
 	holder.BackgroundTransparency = 0.15
 	corner(holder, 12)
 
@@ -417,39 +415,34 @@ local function buildTop(gui: ScreenGui)
 	edge.Parent = holder
 
 	local caption = label("Caption", holder)
-	caption.Position = UDim2.fromScale(0, 0.08)
-	caption.Size = UDim2.fromScale(1, 0.2)
+	caption.Position = UDim2.fromScale(0, 0.1)
+	caption.Size = UDim2.fromScale(1, 0.28)
 	caption.Font = Enum.Font.Gotham
 	caption.TextColor3 = INK.dim
-	caption.Text = "ALIVE FOR"
-
-	aliveLabel = label("Alive", holder)
-	aliveLabel.Position = UDim2.fromScale(0, 0.26)
-	aliveLabel.Size = UDim2.fromScale(1, 0.4)
-	aliveLabel.Text = "0:00"
+	caption.Text = "TIME"
 
 	timeLabel = label("Time", holder)
-	timeLabel.Position = UDim2.fromScale(0, 0.66)
-	timeLabel.Size = UDim2.fromScale(1, 0.24)
+	timeLabel.Position = UDim2.fromScale(0, 0.38)
+	timeLabel.Size = UDim2.fromScale(1, 0.54)
 	timeLabel.TextColor3 = INK.gold
-	timeLabel.Text = "0 time"
+	timeLabel.Text = "0"
 
 	zoneLabel = label("Zone", gui)
 	zoneLabel.AnchorPoint = Vector2.new(0.5, 0)
-	zoneLabel.Position = UDim2.fromScale(0.5, 0.163)
+	zoneLabel.Position = UDim2.fromScale(0.5, 0.118)
 	zoneLabel.Size = UDim2.fromScale(0.16, 0.04)
 	zoneLabel.Text = "SAFE ZONE"
 
 	multiplierLabel = label("Multiplier", gui)
 	multiplierLabel.AnchorPoint = Vector2.new(0.5, 0)
-	multiplierLabel.Position = UDim2.fromScale(0.5, 0.206)
+	multiplierLabel.Position = UDim2.fromScale(0.5, 0.161)
 	multiplierLabel.Size = UDim2.fromScale(0.12, 0.035)
 	multiplierLabel.TextColor3 = Color3.fromRGB(255, 180, 90)
 	multiplierLabel.Visible = false
 
 	noticeLabel = label("Notice", gui)
 	noticeLabel.AnchorPoint = Vector2.new(0.5, 0)
-	noticeLabel.Position = UDim2.fromScale(0.5, 0.252)
+	noticeLabel.Position = UDim2.fromScale(0.5, 0.207)
 	noticeLabel.Size = UDim2.fromScale(0.4, 0.04)
 	noticeLabel.TextColor3 = INK.gold
 	noticeLabel.Visible = false
@@ -486,6 +479,35 @@ local function build()
 	feedLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	feedLayout.Parent = feedFrame
 
+	-- In Studio only: if any server system failed to start, say so in red at
+	-- the top of the screen. A failure used to be a quiet line in Output, and
+	-- the game simply looked half-built with no clue why.
+	if RunService:IsStudio() then
+		local banner = label("StartupErrors", gui)
+		banner.AnchorPoint = Vector2.new(0, 0)
+		banner.Position = UDim2.fromScale(0.01, 0.01)
+		banner.Size = UDim2.fromScale(0.3, 0.12)
+		banner.TextScaled = false
+		banner.TextSize = 14
+		banner.TextWrapped = true
+		banner.TextXAlignment = Enum.TextXAlignment.Left
+		banner.TextYAlignment = Enum.TextYAlignment.Top
+		banner.TextColor3 = INK.bad
+		banner.TextStrokeTransparency = 0.3
+		banner.Visible = false
+
+		local function show()
+			local errors = ReplicatedStorage:GetAttribute("StartupErrors")
+			if typeof(errors) == "string" and errors ~= "" then
+				banner.Text = `SERVER STARTUP ERRORS (Studio only)\n{errors}`
+				banner.Visible = true
+			end
+		end
+
+		show()
+		ReplicatedStorage:GetAttributeChangedSignal("StartupErrors"):Connect(show)
+	end
+
 	gui.Parent = player:WaitForChild("PlayerGui")
 end
 
@@ -494,9 +516,7 @@ end
 --------------------------------------------------------------------------------
 
 local function onPlayerState(snapshot: Types.PlayerSnapshot)
-	aliveLabel.Text = if snapshot.alive then formatClock(snapshot.aliveFor) else "DEAD"
-	aliveLabel.TextColor3 = if snapshot.alive then INK.text else INK.bad
-	timeLabel.Text = `{snapshot.time} time`
+	timeLabel.Text = formatTime(snapshot.time)
 
 	if not snapshot.alive then
 		zoneLabel.Visible = false
@@ -549,7 +569,7 @@ local feedOrder = 0
 local function onKillFeed(entry: Types.KillFeedEntry)
 	feedOrder += 1
 
-	local verb = if entry.kind == "Lunge" then "lunged" else "slashed"
+	local verb = if entry.kind == "Lunge" then "smashed" else "slashed"
 	local line = label(`Entry{feedOrder}`, feedFrame)
 	line.Size = UDim2.fromScale(1, 0.18)
 	line.LayoutOrder = feedOrder
