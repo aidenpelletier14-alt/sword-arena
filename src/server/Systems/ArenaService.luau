@@ -20,6 +20,11 @@ local RINGS = Config.TIME.RINGS
 
 local ArenaService = {}
 
+-- The SpawnLocation in the middle of the dome. Players are pointed at it
+-- explicitly rather than left to Roblox's choice, so nothing else in the
+-- place can win the spawn.
+local arenaSpawn: SpawnLocation? = nil
+
 local function makePart(name: string, size: Vector3, cframe: CFrame, parent: Instance): Part
 	local part = Instance.new("Part")
 	part.Name = name
@@ -137,6 +142,45 @@ local function buildDome(folder: Folder)
 		end
 	end
 
+	-- Glass shell: one panel per lattice cell, each a thin slab laid flat
+	-- against the sphere. Roblox has no curved surface, so the dome is this
+	-- many small flat faces; at 20x10 the seams read as panelling rather than
+	-- as a mistake.
+	for rib = 1, ARENA.DOME_RIBS do
+		local a = (rib - 1) / ARENA.DOME_RIBS * math.pi * 2
+		local b = rib / ARENA.DOME_RIBS * math.pi * 2
+
+		for segment = 0, ARENA.DOME_SEGMENTS - 1 do
+			local low = segment / ARENA.DOME_SEGMENTS * (math.pi / 2)
+			local high = (segment + 1) / ARENA.DOME_SEGMENTS * (math.pi / 2)
+
+			local corners = {
+				pointOn(a, low),
+				pointOn(b, low),
+				pointOn(a, high),
+				pointOn(b, high),
+			}
+
+			local center = (corners[1] + corners[2] + corners[3] + corners[4]) / 4
+			local width = (corners[2] - corners[1]).Magnitude
+			local height = (corners[3] - corners[1]).Magnitude
+			local normal = (center - base).Unit
+
+			local panel = makePart(
+				`DomePanel{rib}_{segment}`,
+				Vector3.new(width + 0.6, height + 0.6, 0.2),
+				CFrame.lookAt(center, center + normal),
+				folder
+			)
+			panel.Color = Color3.fromRGB(150, 190, 225)
+			panel.Material = Enum.Material.Glass
+			panel.Transparency = 0.78
+			panel.Reflectance = 0.08
+			panel.CanCollide = false
+			panel.CastShadow = false
+		end
+	end
+
 	-- Parallels: horizontal hoops tying the ribs together.
 	for hoop = 1, ARENA.DOME_RINGS do
 		local climb = hoop / (ARENA.DOME_RINGS + 1) * (math.pi / 2)
@@ -229,6 +273,8 @@ local function buildSpawn(folder: Folder)
 	spawnLocation.Duration = 0
 	spawnLocation.Neutral = true
 	spawnLocation.Parent = folder
+
+	arenaSpawn = spawnLocation
 end
 
 local function buildArena(): Folder
@@ -248,7 +294,7 @@ end
 -- two people respawning together do not land inside each other.
 function ArenaService.spawnCFrame(): CFrame
 	local scatter = Vector3.new(math.random(-6, 6), 0, math.random(-6, 6))
-	return CFrame.new(ARENA.CENTER + Vector3.new(0, 6, 0) + scatter)
+	return CFrame.new(ARENA.CENTER + Vector3.new(0, 5, 0) + scatter)
 end
 
 -- Horizontal distance from the arena centre, used for the scoring rings.
@@ -257,10 +303,10 @@ function ArenaService.distanceFromCenter(position: Vector3): number
 	return flat.Magnitude
 end
 
--- Roblox can place a character before our SpawnLocation exists -- on the very
--- first join, or if someone deletes it -- which would drop the player into
--- empty sky, since there is no baseplate. Rather than trust spawn placement,
--- every new character is checked and moved if it is not inside the dome.
+-- Pointing RespawnLocation at the arena pad means Roblox places the character
+-- there to begin with. The position check afterwards is only a backstop for
+-- the case where the pad is somehow missing; normally it never fires, which
+-- is the point -- being moved after spawning is what looked like a fling.
 local function placeInArena(character: Model)
 	local rig = Character.rig(character)
 	if not rig then
@@ -279,6 +325,11 @@ end
 
 function ArenaService.start()
 	local function track(player: Player)
+		-- Guarded because the pad does not exist when a custom arena is in
+		-- use; the position backstop below covers that case.
+		if arenaSpawn then
+			player.RespawnLocation = arenaSpawn
+		end
 		player.CharacterAdded:Connect(placeInArena)
 		if player.Character then
 			placeInArena(player.Character)

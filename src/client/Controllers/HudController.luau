@@ -60,6 +60,13 @@ type SwordStatsLike = Config.SwordStats
 
 local rows: { [string]: Row } = {}
 
+local shopPanel: Frame
+local shopToggle: TextButton
+local shopOpen = false
+
+local SHOP_OPEN_POSITION = UDim2.fromScale(0.985, 0.5)
+local SHOP_SHUT_POSITION = UDim2.fromScale(1.3, 0.5)
+
 --------------------------------------------------------------------------------
 -- Small builders
 --------------------------------------------------------------------------------
@@ -161,10 +168,12 @@ end
 local function buildShop(gui: ScreenGui)
 	local holder = block("SwordShop", gui, INK.panel)
 	holder.AnchorPoint = Vector2.new(1, 0.5)
-	holder.Position = UDim2.fromScale(0.985, 0.5)
+	holder.Position = SHOP_SHUT_POSITION
 	holder.Size = UDim2.fromScale(0.21, 0.46)
 	holder.BackgroundTransparency = 0.1
+	holder.Visible = false
 	corner(holder, 12)
+	shopPanel = holder
 
 	local edge = Instance.new("UIStroke")
 	edge.Color = INK.panelEdge
@@ -206,10 +215,28 @@ local function buildShop(gui: ScreenGui)
 	local title = label("Title", header)
 	title.AnchorPoint = Vector2.new(0, 0.5)
 	title.Position = UDim2.new(0, 34, 0.5, 0)
-	title.Size = UDim2.new(1, -38, 0.8, 0)
+	title.Size = UDim2.new(1, -74, 0.8, 0)
 	title.TextXAlignment = Enum.TextXAlignment.Left
 	title.Text = "SWORDS"
 	title.TextColor3 = INK.text
+
+	local close = Instance.new("TextButton")
+	close.Name = "Close"
+	close.AnchorPoint = Vector2.new(1, 0.5)
+	close.Position = UDim2.fromScale(1, 0.5)
+	close.Size = UDim2.new(0, 26, 0, 26)
+	close.BackgroundColor3 = INK.row
+	close.BorderSizePixel = 0
+	close.Font = Enum.Font.GothamBold
+	close.TextColor3 = INK.dim
+	close.TextSize = 16
+	close.Text = "X"
+	close.Parent = header
+	corner(close, 6)
+
+	close.Activated:Connect(function()
+		HudController.setShopOpen(false)
+	end)
 
 	local rule = block("Rule", holder, INK.panelEdge)
 	rule.LayoutOrder = 1
@@ -268,6 +295,79 @@ local function buildShop(gui: ScreenGui)
 
 		rows[stats.id] = { button = button, status = status, stats = stats }
 	end
+end
+
+-- A tab on the right edge. The shop is hidden until it is clicked, so the
+-- screen is clear while fighting.
+local function buildShopToggle(gui: ScreenGui)
+	local button = Instance.new("TextButton")
+	button.Name = "SwordsTab"
+	button.AnchorPoint = Vector2.new(1, 0.5)
+	button.Position = UDim2.fromScale(0.99, 0.5)
+	button.Size = UDim2.fromScale(0.095, 0.075)
+	button.BackgroundColor3 = INK.panel
+	button.BackgroundTransparency = 0.1
+	button.BorderSizePixel = 0
+	button.AutoButtonColor = true
+	button.Text = ""
+	button.Parent = gui
+	corner(button, 10)
+
+	local edge = Instance.new("UIStroke")
+	edge.Color = INK.panelEdge
+	edge.Thickness = 1.5
+	edge.Transparency = 0.35
+	edge.Parent = button
+
+	local glyph = Instance.new("Frame")
+	glyph.Name = "Glyph"
+	glyph.BackgroundTransparency = 1
+	glyph.AnchorPoint = Vector2.new(0, 0.5)
+	glyph.Position = UDim2.fromScale(0.08, 0.5)
+	glyph.Size = UDim2.new(0.3, 0, 0.78, 0)
+	glyph.Parent = button
+	drawSword(glyph, INK.gold, Color3.fromRGB(120, 92, 40), Color3.fromRGB(52, 55, 64), nil)
+
+	local text = label("Text", button)
+	text.AnchorPoint = Vector2.new(0, 0.5)
+	text.Position = UDim2.fromScale(0.42, 0.5)
+	text.Size = UDim2.fromScale(0.52, 0.5)
+	text.TextXAlignment = Enum.TextXAlignment.Left
+	text.Text = "SWORDS"
+
+	button.Activated:Connect(function()
+		HudController.setShopOpen(not shopOpen)
+	end)
+
+	shopToggle = button
+end
+
+function HudController.setShopOpen(open: boolean)
+	shopOpen = open
+	shopToggle.Visible = not open
+
+	if open then
+		shopPanel.Visible = true
+		shopPanel.Position = SHOP_SHUT_POSITION
+		TweenService:Create(
+			shopPanel,
+			TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ Position = SHOP_OPEN_POSITION }
+		):Play()
+		return
+	end
+
+	local slide = TweenService:Create(
+		shopPanel,
+		TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+		{ Position = SHOP_SHUT_POSITION }
+	)
+	slide.Completed:Once(function()
+		if not shopOpen then
+			shopPanel.Visible = false
+		end
+	end)
+	slide:Play()
 end
 
 local function refreshShop(snapshot: Types.PlayerSnapshot)
@@ -361,6 +461,7 @@ local function build()
 
 	buildTop(gui)
 	buildShop(gui)
+	buildShopToggle(gui)
 
 	feedFrame = Instance.new("Frame")
 	feedFrame.Name = "KillFeed"

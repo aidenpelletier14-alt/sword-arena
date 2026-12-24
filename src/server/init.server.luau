@@ -6,7 +6,14 @@
 -- means a system can safely assume, inside start(), that every other system has
 -- already finished setting itself up.
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+-- Hold off spawning anyone until the arena exists. Without this, Roblox can
+-- place a character before ArenaService has built the dome, which meant
+-- spawning in empty sky and then being yanked up to the arena a moment later.
+-- Waiting is what makes the spawn look like a spawn instead of a teleport.
+Players.CharacterAutoLoads = false
 
 local Remotes = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Remotes"))
 
@@ -57,6 +64,17 @@ for name, system in loaded do
 				warn(`[SwordArena] {name}.start() failed: {err}`)
 			end
 		end)
+	end
+end
+
+-- One frame for every start() to have registered its connections, then let
+-- characters in.
+task.wait()
+
+Players.CharacterAutoLoads = true
+for _, player in Players:GetPlayers() do
+	if not player.Character then
+		player:LoadCharacter()
 	end
 end
 

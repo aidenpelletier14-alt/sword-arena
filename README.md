@@ -33,10 +33,11 @@ player drops straight into the dome, armed.
 - **Time** is the score and the currency: 1 per second alive inside the dome.
   Stand in the orange ring for **2x**, the gold centre for **3x**. The HUD
   shows how long this life has lasted and your banked total.
-- Spend time in the **SWORDS** panel on the right. Click a locked sword to buy
-  it, an owned one to equip it. Purchases last for the session.
-- You spawn in the middle of the dome with 3 seconds of spawn protection,
-  which drops the moment you swing.
+- Click the **SWORDS** tab on the right edge to open the shop. Click a locked
+  sword to buy it, an owned one to equip it, and the X to close. Purchases
+  last for the session.
+- You spawn on the pad in the middle of the dome with 3 seconds of spawn
+  protection, which drops the moment you swing.
 
 ### The swords
 
@@ -68,7 +69,7 @@ returns a table with `init` and/or `start`.
 | --- | --- |
 | `server/Systems/SwordService` | Builds swords, validates swings, hit detection, damage, effects, purchases, kill credit |
 | `server/Systems/TimeService` | Owns the time balance: earning, ring multipliers, spending, the alive timer |
-| `server/Systems/ArenaService` | Generates the dome, deletes Roblox's default scene, holds the spawn |
+| `server/Systems/ArenaService` | Generates the dome, deletes Roblox's default scene, owns the spawn pad |
 | `server/Systems/StatsService` | Session-only leaderstats (Kills, Time) |
 | `client/Controllers/SwordController` | Mouse input, swing animation and sound, hit feedback |
 | `client/Controllers/HudController` | Alive timer, time balance, sword shop, kill feed |
@@ -104,11 +105,12 @@ second; dome size and density; spawn protection.
 The dome and the sword models are generated in code so the game is playable
 before you build anything.
 
-- **The dome** is 95 studs across, a lattice of straight segments
-  approximating a hemisphere since Roblox has no hollow-dome primitive.
-  `DOME_RIBS`, `DOME_SEGMENTS` and `DOME_RINGS` set how dense it is. The
-  lattice does not collide — an invisible wall as tall as the dome keeps
-  fighters inside.
+- **The dome** has a 130-stud radius: a metal lattice plus a glass shell of
+  one flat panel per lattice cell, since Roblox has no curved surface.
+  `DOME_RIBS` and `DOME_SEGMENTS` set how smooth it looks and roughly double
+  the part count between them — 20x10 comes to about 550 parts, all anchored.
+  Neither lattice nor glass collides; an invisible wall as tall as the dome is
+  what keeps fighters inside.
 - **No baseplate.** Roblox's default Baseplate and SpawnLocation are deleted
   at startup and the dome floats at Y=500, so there is nothing underneath it.
   Set `WORLD.CLEAR_DEFAULT_BASEPLATE = false` to keep them. The baseplate is
@@ -153,3 +155,7 @@ CI runs both on every push and pull request.
   behind in Studio warns and is skipped rather than killing the whole server
   script. If a system is missing in game, check the server Output for
   `could not load`.
+- `CharacterAutoLoads` is switched off during bootstrap and back on once every
+  system has started, so nobody is placed before the dome exists. If a system
+  hangs in `init()`, nobody spawns at all — look for a warning in the server
+  Output rather than assuming the place is broken.

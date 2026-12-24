@@ -145,10 +145,13 @@ return table.freeze({
 		-- High in the sky, so the dome is the whole world and there is
 		-- nothing visible beneath it.
 		CENTER = Vector3.new(0, 500, 0),
-		RADIUS = 95,
-		DOME_RIBS = 22,
-		DOME_SEGMENTS = 11,
-		DOME_RINGS = 6,
+		RADIUS = 130,
+		-- Lattice density. Panels are generated per rib/segment cell, so
+		-- these also set how smooth the glass shell looks. Raising them
+		-- multiplies part count: ribs x segments x 2, roughly.
+		DOME_RIBS = 20,
+		DOME_SEGMENTS = 10,
+		DOME_RINGS = 3,
 	}),
 
 	-- Concentric scoring zones on the arena floor, measured from the centre.
@@ -156,8 +159,8 @@ return table.freeze({
 	TIME = table.freeze({
 		PER_SECOND = 1,
 		RINGS = table.freeze({
-			table.freeze({ radius = 20, multiplier = 3, color = Color3.fromRGB(255, 203, 72) }),
-			table.freeze({ radius = 46, multiplier = 2, color = Color3.fromRGB(236, 131, 56) }),
+			table.freeze({ radius = 26, multiplier = 3, color = Color3.fromRGB(255, 203, 72) }),
+			table.freeze({ radius = 62, multiplier = 2, color = Color3.fromRGB(236, 131, 56) }),
 		}) :: { { radius: number, multiplier: number, color: Color3 } },
 	}),
 
