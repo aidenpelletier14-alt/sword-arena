@@ -259,7 +259,7 @@ local function buildShop(gui: ScreenGui)
 		icon.Position = UDim2.new(0, 8, 0.5, 0)
 		icon.Size = UDim2.new(0.22, 0, 0.84, 0)
 		icon.Parent = button
-		drawSword(icon, stats.edgeColor, stats.guardColor, stats.gripColor, stats.glowColor)
+		drawSword(icon, stats.bladeColor, stats.guardColor, stats.gripColor, stats.glowColor)
 
 		local name = label("Name", button)
 		name.AnchorPoint = Vector2.new(0, 0)
@@ -430,7 +430,7 @@ local function buildTop(gui: ScreenGui)
 	zoneLabel = label("Zone", gui)
 	zoneLabel.AnchorPoint = Vector2.new(0.5, 0)
 	zoneLabel.Position = UDim2.fromScale(0.5, 0.118)
-	zoneLabel.Size = UDim2.fromScale(0.16, 0.04)
+	zoneLabel.Size = UDim2.fromScale(0.26, 0.036)
 	zoneLabel.Text = "SAFE ZONE"
 
 	multiplierLabel = label("Multiplier", gui)
@@ -522,7 +522,7 @@ local function onPlayerState(snapshot: Types.PlayerSnapshot)
 		zoneLabel.Visible = false
 	elseif snapshot.safe then
 		zoneLabel.Visible = true
-		zoneLabel.Text = "SAFE ZONE"
+		zoneLabel.Text = "SAFE ZONE · TIME PAUSED"
 		zoneLabel.TextColor3 = INK.good
 	else
 		zoneLabel.Visible = true
@@ -531,7 +531,7 @@ local function onPlayerState(snapshot: Types.PlayerSnapshot)
 	end
 
 	if snapshot.multiplier > 1 and snapshot.alive and not snapshot.safe then
-		multiplierLabel.Text = `{snapshot.multiplier}x RING`
+		multiplierLabel.Text = `{snapshot.multiplier}X TIME ZONE`
 		multiplierLabel.Visible = true
 	else
 		multiplierLabel.Visible = false

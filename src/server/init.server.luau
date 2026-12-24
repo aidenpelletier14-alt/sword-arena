@@ -46,6 +46,18 @@ end
 -- Each require is isolated. A stale or broken module -- most often one Rojo
 -- left behind after the source file was deleted -- then warns and is skipped,
 -- instead of throwing and taking every other system down with it.
+-- Systems that used to exist. Rojo does not always remove a ModuleScript
+-- whose file was deleted, so a place that ran an older version can still hold
+-- one. They are removed before loading rather than left to fail and show up
+-- as startup errors.
+local RETIRED = { RoundService = true, WingService = true }
+for _, child in Systems:GetChildren() do
+	if RETIRED[child.Name] then
+		print(`[SwordArena] removed leftover {child.Name} from an older version`)
+		child:Destroy()
+	end
+end
+
 local loaded: { [string]: any } = {}
 for _, child in Systems:GetChildren() do
 	if child:IsA("ModuleScript") then

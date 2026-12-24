@@ -1,7 +1,8 @@
 --!strict
 -- "Time" is both the score and the currency: one point for every second you
--- are alive, multiplied by the band you are standing in out on the floor, and
--- spent on unlocking swords.
+-- spend alive out on the snow -- doubled or tripled inside a time zone -- and
+-- spent on unlocking swords. The safe plaza pays nothing, so leaving it is the
+-- price of earning.
 --
 -- This system owns the balance. SwordService asks it to spend, and never
 -- writes a total itself, so there is exactly one place where time can be
@@ -16,9 +17,9 @@ local Character = require(Shared:WaitForChild("Util"):WaitForChild("Character"))
 
 local ArenaService = require(script.Parent:WaitForChild("ArenaService"))
 local StatsService = require(script.Parent:WaitForChild("StatsService"))
+local ZoneService = require(script.Parent:WaitForChild("ZoneService"))
 
 local TIME = Config.TIME
-local ARENA = Config.ARENA
 
 local TimeService = {}
 
@@ -27,28 +28,6 @@ local totals: { [Player]: number } = {}
 -- Set by whoever wants telling when a player's numbers move, so the HUD can be
 -- pushed without this system knowing what a HUD is.
 local listeners: { (Player) -> () } = {}
-
--- Innermost matching ring wins, so Config orders them smallest-first.
-local function multiplierAt(position: Vector3): number
-	local distance = ArenaService.distanceFromCenter(position)
-
-	for _, ring in TIME.RINGS do
-		if distance <= ring.radius then
-			return ring.multiplier
-		end
-	end
-
-	return 1
-end
-
--- Inside the dome, measured against the dome itself rather than a fixed
--- tolerance, so this keeps working whatever ARENA.RADIUS is set to.
-local function inArena(position: Vector3): boolean
-	if math.abs(position.Y - ARENA.CENTER.Y) > ARENA.RADIUS then
-		return false
-	end
-	return ArenaService.distanceFromCenter(position) <= ARENA.RADIUS
-end
 
 local function notify(player: Player)
 	for _, listener in listeners do
@@ -68,19 +47,20 @@ function TimeService.totalFor(player: Player): number
 	return totals[player] or 0
 end
 
--- 1x on the plaza or anywhere outside the dome; the band's multiplier out on
--- the floor.
+-- What a second of being alive is worth right now: nothing on the plaza or
+-- outside the dome, 1 on the open snow, and the zone's multiplier inside a
+-- time zone.
 function TimeService.multiplierFor(player: Player): number
 	local rig = Character.rig(player.Character)
 	if not rig then
-		return 1
+		return 0
 	end
 
 	local position = rig.root.Position
-	if not inArena(position) or ArenaService.isSafe(position) then
-		return 1
+	if ArenaService.isSafe(position) or not ArenaService.isInArena(position) then
+		return 0
 	end
-	return multiplierAt(position)
+	return ZoneService.multiplierAt(position)
 end
 
 -- Deducts `amount` and returns true, or returns false and changes nothing.
@@ -111,9 +91,12 @@ local function tick()
 			continue
 		end
 
-		local total = (totals[player] or 0) + TIME.PER_SECOND * TimeService.multiplierFor(player)
-		totals[player] = total
-		StatsService.setTime(player, total)
+		local earned = TIME.PER_SECOND * TimeService.multiplierFor(player)
+		if earned > 0 then
+			local total = (totals[player] or 0) + earned
+			totals[player] = total
+			StatsService.setTime(player, total)
+		end
 	end
 
 	for _, player in Players:GetPlayers() do

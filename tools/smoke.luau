@@ -7,6 +7,7 @@
 --   rojo build default.project.json -o smoke.rbxl
 --   lune run tools/smoke.luau smoke.rbxl          # server systems
 --   lune run tools/smoke.luau smoke.rbxl client   # client HUD
+--   lune run tools/smoke.luau smoke.rbxl boot     # the real server startup script
 
 local fs = require("@lune/fs")
 local luau = require("@lune/luau")
@@ -16,7 +17,9 @@ local taskLib = require("@lune/task")
 
 local Instance = roblox.Instance
 local placePath = process.args[1]
-local runClient = process.args[2] == "client"
+local mode = process.args[2] or "server"
+local runClient = mode == "client"
+local runBoot = mode == "boot"
 
 local game = roblox.deserializePlace(fs.readFile(placePath))
 local workspace = game:GetService("Workspace")
@@ -61,6 +64,7 @@ end)
 roblox.implementMethod("RunService", "IsServer", function() return not runClient end)
 roblox.implementMethod("RunService", "IsStudio", function() return true end)
 roblox.implementMethod("Players", "GetPlayers", function() return {} end)
+roblox.implementMethod("Player", "LoadCharacter", function() end)
 roblox.implementMethod("Humanoid", "EquipTool", function() end)
 for _, method in { "FireAllClients", "FireClient", "FireServer" } do
 	roblox.implementMethod("RemoteEvent", method, function() end)
@@ -135,9 +139,14 @@ local function environment(scriptInstance)
 	}, { __index = _G })
 end
 
+-- Cached by full path, not by the Instance: Lune hands back a fresh userdata
+-- each time an instance is looked up, so an Instance key never hits twice and
+-- every require would load a separate copy -- with its own state. Roblox
+-- caches require per ModuleScript, so modules must be singletons here too.
 function requireModule(moduleScript)
-	if cache[moduleScript] ~= nil then
-		return cache[moduleScript]
+	local key = moduleScript:GetFullName()
+	if cache[key] ~= nil then
+		return cache[key]
 	end
 	local source = moduleScript.Source
 	local chunk = luau.load(source, {
@@ -145,7 +154,7 @@ function requireModule(moduleScript)
 		environment = environment(moduleScript),
 	})
 	local result = chunk()
-	cache[moduleScript] = result
+	cache[key] = result
 	return result
 end
 
@@ -170,7 +179,46 @@ local function main()
 local Shared = game:GetService("ReplicatedStorage"):FindFirstChild("Shared")
 local Remotes = requireModule(Shared:FindFirstChild("Remotes"))
 
-if runClient then
+if runBoot then
+	print("== real server startup ==")
+	local serverScript = game:GetService("ServerScriptService"):FindFirstChild("Server")
+	local Systems = serverScript:FindFirstChild("Systems")
+
+	-- Plant the leftovers a place from an older version can still hold. The
+	-- source throws on require, the way the real stale RoundService does.
+	for _, stale in { "RoundService", "WingService" } do
+		local module = Instance.new("ModuleScript")
+		module.Name = stale
+		module.Source = "local missing = nil\nreturn missing.field"
+		module.Parent = Systems
+	end
+
+	step("init.server.luau runs to the end", function()
+		local chunk = luau.load(serverScript.Source, {
+			debugName = "ServerScriptService.Server",
+			environment = environment(serverScript),
+		})
+		chunk()
+	end)
+
+	local replicated = game:GetService("ReplicatedStorage")
+	local errors = replicated:GetAttribute("StartupErrors")
+	print(`  stale modules removed:      {Systems:FindFirstChild("RoundService") == nil and Systems:FindFirstChild("WingService") == nil}`)
+	print(`  startup errors reported:    {if errors and errors ~= "" then errors else "none"}`)
+	print(`  arena built:                {workspace:FindFirstChild("Arena") ~= nil}`)
+	if Systems:FindFirstChild("RoundService") or Systems:FindFirstChild("WingService") then
+		failures += 1
+		print("  FAIL  stale modules were not removed")
+	end
+	if errors and errors ~= "" then
+		failures += 1
+		print("  FAIL  startup reported errors")
+	end
+	if not workspace:FindFirstChild("Arena") then
+		failures += 1
+		print("  FAIL  arena was not built")
+	end
+elseif runClient then
 	print("== client ==")
 	-- The client expects the server to have built the remotes already.
 	runClient = false
@@ -196,7 +244,7 @@ else
 	local Systems = game:GetService("ServerScriptService"):FindFirstChild("Server"):FindFirstChild("Systems")
 	step("Remotes.build()", function() Remotes.build() end)
 
-	local names = { "StatsService", "ArenaService", "TimeService", "SwordService", "WingService" }
+	local names = { "StatsService", "ArenaService", "ZoneService", "TimeService", "SwordService" }
 	for _, name in names do
 		step(`require {name}`, function() systems[name] = requireModule(Systems:FindFirstChild(name)) end)
 	end
@@ -205,9 +253,9 @@ else
 			step(`{name}.init()`, function() systems[name].init() end)
 		end
 	end
-	-- TimeService.start() is an endless loop, so it is left out. WingService
+	-- TimeService.start() is an endless loop, so it is left out. ZoneService
 	-- starts its loop in a task that waits first, which is harmless here.
-	for _, name in { "ArenaService", "SwordService", "WingService" } do
+	for _, name in { "ArenaService", "SwordService", "ZoneService" } do
 		if systems[name] and systems[name].start then
 			step(`{name}.start()`, function() systems[name].start() end)
 		end
@@ -231,14 +279,12 @@ else
 	if arena then
 		local spawn = arena:FindFirstChild("ArenaSpawnLocation", true)
 		print(`  plaza SpawnLocation:        {spawn ~= nil}`)
-		local deck = arena:FindFirstChild("PlazaDeck")
-		if spawn and deck then
-			-- The deck is a cylinder mesh rolled onto its side, so its local X
-			-- is world vertical.
-			local deckTop = deck.CFrame.Position.Y + deck.Size.X / 2
+		local tile = arena:FindFirstChild("PlazaTile")
+		if spawn and tile then
+			local tileTop = tile.CFrame.Position.Y + tile.Size.Y / 2
 			local padBottom = spawn.CFrame.Position.Y - spawn.Size.Y / 2
-			local gap = math.abs(padBottom - deckTop)
-			print(`  pad sits on deck (gap):     {string.format("%.3f", gap)} studs`)
+			local gap = math.abs(padBottom - tileTop)
+			print(`  pad sits on plaza (gap):    {string.format("%.3f", gap)} studs`)
 			print(`  pad is solid:               {spawn.CanCollide}`)
 			if gap > 0.01 or not spawn.CanCollide then
 				failures += 1
@@ -251,8 +297,8 @@ else
 	end
 end
 
-if not runClient and workspace:FindFirstChild("Arena") then
-	print("== swords and wings ==")
+if not runClient and not runBoot and workspace:FindFirstChild("Arena") then
+	print("== swords, zones and time ==")
 
 	-- A stand-in player with an R15-ish character, so the code that dresses a
 	-- real character can run.
@@ -268,7 +314,12 @@ if not runClient and workspace:FindFirstChild("Arena") then
 		part.CFrame = roblox.CFrame.new(0, 505, 0)
 		part.Parent = character
 	end
-	Instance.new("Humanoid").Parent = character
+	-- Lune has no default for Health, so a fresh Humanoid cannot be read as
+	-- alive until it is set.
+	local humanoid = Instance.new("Humanoid")
+	humanoid.MaxHealth = 100
+	humanoid.Health = 100
+	humanoid.Parent = character
 	character.Parent = workspace
 	local okChar, errChar = pcall(function() (player :: any).Character = character end)
 	if not okChar then print("  harness: could not set Character:", errChar) end
@@ -291,47 +342,103 @@ if not runClient and workspace:FindFirstChild("Arena") then
 		return high - low
 	end
 
-	local wings = systems.WingService
-	step("spawn a Golden Wings pickup", function()
-		local pickup = wings.spawnPickup("Golden")
-		assert(pickup, "spawnPickup returned nil")
-		assert(pickup:FindFirstChild("Collect", true), "pickup has no ProximityPrompt")
-		local spot = pickup.PrimaryPart.CFrame.Position
-		local arena = workspace:FindFirstChild("Arena")
-		print(`  info  pickup at ({math.floor(spot.X)}, {math.floor(spot.Y)}, {math.floor(spot.Z)})`)
+	local zones = systems.ZoneService
+	local time = systems.TimeService
+	local root = character:FindFirstChild("HumanoidRootPart")
+	-- Roblox keeps Position in step with CFrame; Lune stores them separately,
+	-- so set both.
+	local function standAt(position)
+		local at = position + roblox.Vector3.new(0, 3, 0)
+		root.CFrame = roblox.CFrame.new(at)
+		root.Position = at
+	end
+
+	local redCenter
+	step("spawn a 3X TIME zone", function()
+		local zone = zones.spawnZone("Red")
+		assert(zone, "spawnZone returned nil")
+		redCenter = zone:FindFirstChild("Halo").CFrame.Position
+		local arcs = 0
+		for _, d in zone:GetChildren() do if d.Name == "RingArc" then arcs += 1 end end
+		print(`  info  zone at ({math.floor(redCenter.X)}, {math.floor(redCenter.Z)}), {arcs} ring segments`)
+		assert(zones.multiplierAt(redCenter) == 3, "standing in the red zone is not 3x")
 	end)
-	step("second pickup refused while one exists", function()
-		assert(wings.spawnPickup("Red") == nil, "a second pickup was allowed")
+	step("spawn a 2X zone, then refuse a third", function()
+		assert(zones.spawnZone("Gold"), "second zone refused")
+		assert(zones.spawnZone("Gold") == nil, "third zone allowed past MAX_ACTIVE")
 	end)
-	step("put Red Wings on a player", function()
-		wings.giveWings(player, "Red")
-		local worn = character:FindFirstChild("Wings")
-		assert(worn, "no Wings model on the character")
-		local count = 0
-		for _, d in worn:GetDescendants() do if d:IsA("BasePart") then count += 1 end end
-		local torso = character:FindFirstChild("UpperTorso")
-		local span = spanAlongX(worn, torso.CFrame)
-		print(`  info  {count} wing parts, span {string.format("%.2f", span)} studs`)
-		assert(span > 5.2 and span < 7.2, `wing span {span} is not about 6 studs`)
+
+	step("no time on the plaza", function()
+		standAt(roblox.Vector3.new(0, 503, 0))
+		local m = time.multiplierFor(player)
+		assert(m == 0, `plaza multiplier is {m}, expected 0`)
+	end)
+	step("3x time inside the red zone", function()
+		standAt(redCenter)
+		local m = time.multiplierFor(player)
+		assert(m == 3, `red zone multiplier is {m}, expected 3`)
+	end)
+	step("1x time on open snow", function()
+		local spot
+		for _ = 1, 50 do
+			local candidate = systems.ArenaService.randomOpenSpot(10)
+			if zones.multiplierAt(candidate) == 1 then spot = candidate break end
+		end
+		assert(spot, "could not find open snow clear of zones")
+		standAt(spot)
+		local m = time.multiplierFor(player)
+		assert(m == 1, `open snow multiplier is {m}, expected 1`)
 	end)
 
 	step("give the player a sword", function()
 		systems.SwordService.giveSword(player)
 		local tool = backpack:FindFirstChild("Sword") or character:FindFirstChild("Sword")
 		assert(tool, "no Sword tool")
-		local parts, wingParts = 0, 0
-		for _, d in tool:GetDescendants() do
-			if d:IsA("BasePart") then parts += 1 end
-			if d.Name:match("^GuardWing") then wingParts += 1 end
+		local parts = 0
+		for _, d in tool:GetDescendants() do if d:IsA("BasePart") then parts += 1 end end
+		for _, needed in { "BladeCore", "EdgeUpper", "EdgeLower", "Ridge", "TipUpper", "TipLower", "GuardCore", "GuardArmL5", "GuardArmR5", "Pommel" } do
+			assert(tool:FindFirstChild(needed), `Regular sword is missing {needed}`)
 		end
-		assert(wingParts == 0, "sword still has GuardWing parts")
-		for _, needed in { "Crossguard", "GuardEndL", "GuardEndR", "BladeEdges", "BladeSpine", "TipUpper", "TipLower", "Pommel" } do
-			assert(tool:FindFirstChild(needed), `sword is missing {needed}`)
+		print(`  info  Regular sword: {parts} parts`)
+	end)
+
+	-- Which way each guard arm bends, measured in the sword's own frame,
+	-- where the blade runs toward -Z.
+	local function armTips(model)
+		local handle = model:FindFirstChild("Handle")
+		local core = model:FindFirstChild("GuardCore")
+		local function z(name)
+			return handle.CFrame:PointToObjectSpace(model:FindFirstChild(name).CFrame.Position).Z
 		end
-		print(`  info  sword has {parts} parts, no crossguard wings`)
+		local guardZ = handle.CFrame:PointToObjectSpace(core.CFrame.Position).Z
+		return z("GuardArmL5") - guardZ, z("GuardArmR5") - guardZ
+	end
+
+	local arena = workspace:FindFirstChild("Arena")
+	step("Regular guard is a crescent: both arms toward the blade", function()
+		local display = arena:FindFirstChild("RegularPodium"):FindFirstChild("Display")
+		local left, right = armTips(display)
+		print(`  info  arm tips vs guard: L {string.format("%+.2f", left)}, R {string.format("%+.2f", right)} (negative = toward blade)`)
+		assert(left < -0.1 and right < -0.1, "Regular guard arms do not both sweep toward the blade")
+	end)
+	step("Fire guard is twisted: one arm each way", function()
+		local display = arena:FindFirstChild("FirePodium"):FindFirstChild("Display")
+		local left, right = armTips(display)
+		print(`  info  arm tips vs guard: L {string.format("%+.2f", left)}, R {string.format("%+.2f", right)}`)
+		assert(left > 0.1 and right < -0.1, "Fire guard is not twisted")
+	end)
+	step("Void sword has a cross guard and cracks", function()
+		local display = arena:FindFirstChild("VoidPodium"):FindFirstChild("Display")
+		local cracks = 0
+		for _, d in display:GetChildren() do if d.Name:match("^Crack") then cracks += 1 end end
+		for _, needed in { "GuardBar", "QuillonL", "QuillonR", "PommelCap" } do
+			assert(display:FindFirstChild(needed), `Void sword is missing {needed}`)
+		end
+		assert(display:FindFirstChild("GuardArmL1") == nil, "Void sword should not have curved arms")
+		print(`  info  Void sword: {cracks} crack segments`)
+		assert(cracks >= 6, "Void sword has too few cracks")
 	end)
 end
-
 end
 
 -- Systems start background loops, so an error escaping main() must still end
