@@ -1,6 +1,6 @@
 --!strict
--- Builds the lobby and the domed fighting arena, and moves players between
--- them.
+-- Builds the domed fighting arena. There is no lobby: players spawn, wait and
+-- fight inside the dome.
 --
 -- Everything is generated from code so the place is playable the moment Rojo
 -- syncs, with no map to build first. Set Config.ARENA.GENERATE_PLACEHOLDER to
@@ -15,7 +15,7 @@ local Config = require(Shared:WaitForChild("Config"))
 local Character = require(Shared:WaitForChild("Util"):WaitForChild("Character"))
 
 local ARENA = Config.ARENA
-local LOBBY = Config.LOBBY
+local WORLD = Config.WORLD
 local RINGS = Config.TIME.RINGS
 
 local ArenaService = {}
@@ -35,78 +35,31 @@ local function makePart(name: string, size: Vector3, cframe: CFrame, parent: Ins
 end
 
 --------------------------------------------------------------------------------
--- Lobby
+-- Clearing Roblox's default scene
 --------------------------------------------------------------------------------
 
--- Roblox's own Baseplate is reused as the lobby floor rather than generating a
--- second platform next to it. It ships at 512x512, which is far too big for a
--- waiting area, so it gets shrunk to Config.LOBBY.BASEPLATE_SIZE.
-local function shapeBaseplate()
-	local baseplate = workspace:FindFirstChild("Baseplate")
-	if baseplate and baseplate:IsA("BasePart") then
-		baseplate.Size = LOBBY.BASEPLATE_SIZE
-		baseplate.Position = LOBBY.CENTER - Vector3.new(0, LOBBY.BASEPLATE_SIZE.Y / 2, 0)
-		baseplate.Anchored = true
+-- A new baseplate place ships with a 512-stud Baseplate and a SpawnLocation
+-- sitting on it. Both are deleted so the dome is the only thing in the world
+-- and nothing is visible floating beneath it.
+--
+-- The Baseplate is found by class and position rather than only by name, so a
+-- renamed one still goes. Anything inside the Arena folder is left alone.
+local function clearDefaultScene()
+	if not WORLD.CLEAR_DEFAULT_BASEPLATE then
+		return
 	end
-end
 
--- A raised plinth with a glowing rim, rather than a flat blue square. Players
--- respawn here, which is what turns an eliminated fighter into a spectator.
-local function buildLobby(): Folder
-	local folder = Instance.new("Folder")
-	folder.Name = "Lobby"
+	for _, child in workspace:GetChildren() do
+		if child.Name == "Arena" or child.Name == "Lobby" then
+			continue
+		end
 
-	-- A round plinth. A Cylinder SpecialMesh runs along the part's X axis, so
-	-- the part is sized (thickness, diameter, diameter) and rolled 90 degrees
-	-- about Z to stand its flat face up. Same trick as the arena floor.
-	local plinth = makePart(
-		"SpawnPlinth",
-		Vector3.new(2, 26, 26),
-		CFrame.new(LOBBY.CENTER + Vector3.new(0, 1, 0)) * CFrame.Angles(0, 0, math.rad(90)),
-		folder
-	)
-	plinth.Color = Color3.fromRGB(42, 46, 58)
-	plinth.Material = Enum.Material.Slate
-
-	local plinthShape = Instance.new("SpecialMesh")
-	plinthShape.MeshType = Enum.MeshType.Cylinder
-	plinthShape.Parent = plinth
-
-	-- Thin glowing disc sitting just proud of the plinth's top face.
-	local inlay = makePart(
-		"SpawnInlay",
-		Vector3.new(0.2, 20, 20),
-		CFrame.new(LOBBY.CENTER + Vector3.new(0, 2.1, 0)) * CFrame.Angles(0, 0, math.rad(90)),
-		folder
-	)
-	inlay.Color = Color3.fromRGB(80, 190, 255)
-	inlay.Material = Enum.Material.Neon
-	inlay.CanCollide = false
-
-	local inlayShape = Instance.new("SpecialMesh")
-	inlayShape.MeshType = Enum.MeshType.Cylinder
-	inlayShape.Parent = inlay
-
-	local glow = Instance.new("PointLight")
-	glow.Color = Color3.fromRGB(90, 180, 255)
-	glow.Brightness = 2
-	glow.Range = 26
-	glow.Parent = inlay
-
-	local spawnLocation = Instance.new("SpawnLocation")
-	spawnLocation.Name = "LobbySpawn"
-	spawnLocation.Size = Vector3.new(12, 0.4, 12)
-	spawnLocation.CFrame = CFrame.new(LOBBY.CENTER + Vector3.new(0, 2.3, 0))
-	spawnLocation.Anchored = true
-	spawnLocation.Transparency = 1
-	spawnLocation.CanCollide = false
-	-- Duration 0 means no forcefield, so spawn protection never follows a
-	-- player into the arena.
-	spawnLocation.Duration = 0
-	spawnLocation.Parent = folder
-
-	folder.Parent = workspace
-	return folder
+		if child:IsA("SpawnLocation") then
+			child:Destroy()
+		elseif child:IsA("BasePart") and (child.Name == "Baseplate" or child.Size.X >= 400) then
+			child:Destroy()
+		end
+	end
 end
 
 --------------------------------------------------------------------------------
@@ -237,6 +190,22 @@ local function buildContainment(folder: Folder)
 end
 
 local function buildSpawns(folder: Folder)
+	-- One real SpawnLocation at the centre so Roblox's own respawn puts people
+	-- back inside the dome. Invisible, because the markers below are the thing
+	-- players should actually look at.
+	local spawnLocation = Instance.new("SpawnLocation")
+	spawnLocation.Name = "ArenaSpawnLocation"
+	spawnLocation.Size = Vector3.new(12, 0.4, 12)
+	spawnLocation.CFrame = CFrame.new(ARENA.CENTER + Vector3.new(0, 3, 0))
+	spawnLocation.Anchored = true
+	spawnLocation.Transparency = 1
+	spawnLocation.CanCollide = false
+	-- Duration 0 means no forcefield, so spawn protection never lingers into a
+	-- fight. Neutral so it is not tied to a team.
+	spawnLocation.Duration = 0
+	spawnLocation.Neutral = true
+	spawnLocation.Parent = folder
+
 	for index = 1, ARENA.SPAWN_COUNT do
 		local angle = (index - 1) / ARENA.SPAWN_COUNT * math.pi * 2
 		local offset = Vector3.new(math.cos(angle), 0, math.sin(angle)) * (ARENA.RADIUS * 0.78)
@@ -305,20 +274,22 @@ function ArenaService.teleportToArena(players: { Player })
 	end
 end
 
-function ArenaService.teleportToLobby(player: Player)
+-- Between matches everyone is placed back on the spawn ring, since there is
+-- nowhere else to be.
+function ArenaService.teleportToSpawn(player: Player)
 	local rig = Character.rig(player.Character)
 	if not rig then
 		return
 	end
 
-	local jitter = Vector3.new(math.random(-8, 8), 5, math.random(-8, 8))
-	rig.character:PivotTo(CFrame.new(LOBBY.CENTER + jitter))
+	local point = spawnPoints[math.random(1, #spawnPoints)]
+	rig.character:PivotTo(point)
 	rig.root.AssemblyLinearVelocity = Vector3.zero
 end
 
-function ArenaService.teleportAllToLobby()
+function ArenaService.teleportAllToSpawn()
 	for _, player in Players:GetPlayers() do
-		ArenaService.teleportToLobby(player)
+		ArenaService.teleportToSpawn(player)
 	end
 end
 
@@ -339,8 +310,7 @@ function ArenaService.init()
 			end
 		end
 
-		shapeBaseplate()
-		buildLobby()
+		clearDefaultScene()
 		arena = buildArena()
 	else
 		arena = workspace:WaitForChild("Arena")

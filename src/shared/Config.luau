@@ -115,7 +115,7 @@ return table.freeze({
 		-- build a map. Set false and supply your own model named "Arena"
 		-- containing parts named "ArenaSpawn".
 		GENERATE_PLACEHOLDER = true,
-		CENTER = Vector3.new(0, 300, 0),
+		CENTER = Vector3.new(0, 0, 0),
 		-- Radius of the circular floor, and of the dome over it.
 		RADIUS = 60,
 		SPAWN_COUNT = 12,
@@ -136,11 +136,11 @@ return table.freeze({
 		}) :: { { radius: number, multiplier: number, color: Color3 } },
 	}),
 
-	LOBBY = table.freeze({
-		-- Roblox's own Baseplate is shrunk to this and used as the lobby
-		-- floor, instead of generating a separate platform.
-		BASEPLATE_SIZE = Vector3.new(160, 16, 160),
-		CENTER = Vector3.new(0, 0, 0),
+	-- There is no lobby. Players spawn, wait and fight inside the dome, and
+	-- Roblox's default Baseplate and SpawnLocation are deleted at startup so
+	-- nothing is floating underneath it.
+	WORLD = table.freeze({
+		CLEAR_DEFAULT_BASEPLATE = true,
 	}),
 
 	-- Anti-spam ceiling. The server drops swings that arrive faster than this,

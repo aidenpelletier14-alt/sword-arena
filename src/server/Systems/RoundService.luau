@@ -190,7 +190,7 @@ local function runMatch()
 		task.wait(1)
 	end
 
-	ArenaService.teleportAllToLobby()
+	ArenaService.teleportAllToSpawn()
 	setWinner(nil)
 end
 

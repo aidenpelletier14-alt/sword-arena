@@ -42,11 +42,13 @@ and syncs into Roblox Studio.
   longer cooldown).
 - Pick a sword from the **OTHER SWORDS** panel on the right. Switching
   mid-match swaps the blade in your hands immediately.
-- **Time** is the score: 1 per second alive inside the dome. Stand in the
+- **Time** is the score: 1 per second alive and armed inside the dome. You
+  earn nothing between matches or after being eliminated, because that is when
+  your sword is taken away. Stand in the
   orange ring for **2x** and the gold centre for **3x** — closer to the middle
   pays more and hides you less.
-- Last fighter standing wins the round. Die and you respawn in the lobby as a
-  spectator until the next match.
+- Last fighter standing wins the round. Die and you respawn in the dome
+  unarmed, as a spectator, until the next match starts.
 - `MIN_PLAYERS` is 1, so you can test alone. A solo match runs the full clock
   instead of ending instantly.
 
@@ -79,7 +81,7 @@ returns a table with `init` and/or `start`.
 | `server/Systems/SwordService` | Builds the sword, validates swings, runs hit detection, applies damage, credits kills |
 | `server/Systems/RoundService` | The match loop: intermission → fight → winner → lobby |
 | `server/Systems/ArenaService` | Generates the lobby and arena, holds spawn points, teleports players |
-| `server/Systems/TimeService` | Awards time per second alive, applies ring multipliers |
+| `server/Systems/TimeService` | Awards time per second to armed players in the dome, applies ring multipliers |
 | `server/Systems/StatsService` | Session-only leaderstats (Kills, Wins, Time) |
 | `client/Controllers/SwordController` | Mouse input, swing animation and sound, hit feedback |
 | `client/Controllers/HudController` | Time counter, round timer, winner banner, kill feed, sword panel |
@@ -119,8 +121,12 @@ playable before you build anything.
   since Roblox has no hollow-dome primitive. `DOME_RIBS`, `DOME_SEGMENTS` and
   `DOME_RINGS` control how dense it is. It does not collide — an invisible
   wall around the rim is what keeps fighters in.
-- **The lobby** reuses Roblox's own Baseplate, shrunk to
-  `LOBBY.BASEPLATE_SIZE`, rather than generating a second platform.
+- **There is no lobby.** Players spawn, wait and fight inside the dome.
+  Roblox's default Baseplate and SpawnLocation are deleted at startup, so the
+  dome is the only thing in the world — set
+  `WORLD.CLEAR_DEFAULT_BASEPLATE = false` to keep them. The baseplate is
+  matched by name *or* by being over 400 studs wide, so a renamed one still
+  goes; anything inside the `Arena` folder is left alone.
 - **Your own sword**: replace the parts in `SwordService.buildSword()` with a
   `MeshPart` handle. Keep it named `Handle`, and expect to nudge `tool.Grip`
   until the blade sits right in the hand.

@@ -2,10 +2,11 @@
 -- "Time" is the score: one point per second you stay alive in the arena,
 -- multiplied by the ring you are standing in.
 --
--- Earning is gated on being inside the dome rather than on a flag set by
--- RoundService. That keeps this system self-contained, and it falls out
--- correctly on its own: players waiting in the lobby and eliminated spectators
--- are nowhere near the arena, so they earn nothing.
+-- Earning is gated on holding a sword inside the dome, rather than on a flag
+-- set by RoundService. That keeps this system self-contained and still gets
+-- every case right: swords only exist while a match is running, and a player
+-- who is eliminated has theirs taken away, so neither someone waiting between
+-- matches nor a dead spectator can farm time by standing around.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -58,6 +59,11 @@ local function tick()
 	for _, player in Players:GetPlayers() do
 		local rig = Character.rig(player.Character)
 		if not rig then
+			continue
+		end
+
+		-- Armed means "in the fight". See the note at the top of the file.
+		if not rig.character:FindFirstChild("Sword") then
 			continue
 		end
 
