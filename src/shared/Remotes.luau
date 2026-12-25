@@ -36,6 +36,9 @@ local EVENTS: { [string]: boolean } = {
 	-- the sender is the owner and validates every argument; the panel itself
 	-- grants nothing.
 	AdminAction = true,
+	-- server -> the owner: the result of a command, and whether it worked, for
+	-- the panel's status bar.
+	AdminReply = true,
 }
 
 local Remotes = {}

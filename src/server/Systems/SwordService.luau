@@ -988,8 +988,8 @@ local function buildPodium(stats: SwordStats, stand: CFrame, parent: Instance)
 
 	local light = Instance.new("PointLight")
 	light.Color = accent
-	light.Brightness = 2.5
-	light.Range = 16
+	light.Brightness = 0.9
+	light.Range = 10
 	light.Parent = column
 
 	-- The weapon itself, floating above the column, blade up. Built with the

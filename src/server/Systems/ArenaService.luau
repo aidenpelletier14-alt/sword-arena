@@ -54,7 +54,6 @@ local PINE_LIGHT = Color3.fromRGB(52, 120, 74)
 local BARK = Color3.fromRGB(88, 58, 38)
 local GOLD = Color3.fromRGB(255, 200, 70)
 local IRON = Color3.fromRGB(34, 34, 40)
-local WARM_LIGHT = Color3.fromRGB(255, 196, 128)
 local BULBS = {
 	Color3.fromRGB(232, 52, 52),
 	Color3.fromRGB(255, 196, 60),
@@ -424,8 +423,8 @@ local function buildPine(base: Vector3, scale: number, decorated: boolean, folde
 	if decorated then
 		local shine = Instance.new("PointLight")
 		shine.Color = GOLD
-		shine.Brightness = 2
-		shine.Range = 16 * scale
+		shine.Brightness = 0.8
+		shine.Range = 12 * scale
 		shine.Parent = heart
 	end
 
@@ -633,73 +632,6 @@ local function buildGate(center: Vector3, facing: number, folder: Instance)
 		title.Text = "SAFE ZONE"
 		title.Parent = surface
 	end
-end
-
--- A Victorian street lamp: iron post, glass lantern with a warm glow, a small
--- pointed cap, and a red bow.
-local function buildLamp(base: Vector3, folder: Instance): Vector3
-	local height = 9
-	post("LampFoot", base, 0.6, 1.1, IRON, Enum.Material.Metal, folder)
-	post("LampPost", base, height, 0.42, IRON, Enum.Material.Metal, folder)
-
-	local head = base + Vector3.new(0, height + 0.9, 0)
-	local glass = makePart(
-		"LampGlass",
-		Vector3.new(1.3, 1.6, 1.3),
-		CFrame.new(head),
-		Color3.fromRGB(255, 236, 200),
-		Enum.Material.Glass,
-		folder
-	)
-	glass.Transparency = 0.45
-	glass.CanCollide = false
-
-	local flame = makePart(
-		"LampFlame",
-		Vector3.new(0.55, 0.8, 0.55),
-		CFrame.new(head),
-		WARM_LIGHT,
-		Enum.Material.Neon,
-		folder
-	)
-	flame.CanCollide = false
-
-	local light = Instance.new("PointLight")
-	light.Color = WARM_LIGHT
-	light.Brightness = 1.8
-	light.Range = 24
-	light.Shadows = false
-	light.Parent = flame
-
-	cone(
-		"LampCap",
-		head + Vector3.new(0, 0.8, 0),
-		1,
-		0.9,
-		4,
-		math.pi / 4,
-		IRON,
-		Enum.Material.Metal,
-		folder
-	)
-	snowClump(head + Vector3.new(0, 1.55, 0), Vector3.new(1.2, 0.4, 1.2), folder)
-
-	for _, side in { -1, 1 } do
-		local loop = makePart(
-			"LampBow",
-			Vector3.new(0.7, 0.45, 0.25),
-			CFrame.new(base + Vector3.new(0, height - 1.2, 0))
-				* CFrame.new(side * 0.38, 0, -0.3)
-				* CFrame.Angles(0, 0, math.rad(side * 28)),
-			CANDY_RED,
-			Enum.Material.SmoothPlastic,
-			folder
-		)
-		loop.CanCollide = false
-	end
-
-	-- Where garlands hang from.
-	return base + Vector3.new(0, height - 0.4, 0)
 end
 
 -- A string of fairy lights on a green rope, sagging between two points.
@@ -988,9 +920,9 @@ local function buildPlaza(folder: Folder)
 				Vector3.new(tile, TILE_THICKNESS, tile),
 				CFrame.new(CENTER.X + x, PLAZA_BASE_TOP + TILE_THICKNESS / 2, CENTER.Z + z),
 				if border
-					then Color3.fromRGB(156, 54, 46)
-					elseif (row + column) % 2 == 0 then Color3.fromRGB(230, 224, 212)
-					else Color3.fromRGB(204, 196, 184),
+					then Color3.fromRGB(128, 48, 42)
+					elseif (row + column) % 2 == 0 then Color3.fromRGB(176, 168, 158)
+					else Color3.fromRGB(156, 148, 138),
 				if border then Enum.Material.Brick else Enum.Material.SmoothPlastic,
 				folder
 			)
@@ -1011,7 +943,8 @@ local function buildPlaza(folder: Folder)
 			Enum.Material.SmoothPlastic,
 			folder
 		)
-		line.Reflectance = 0.2
+		line.Color = Color3.fromRGB(184, 146, 62)
+		line.Reflectance = 0.1
 		line.CanCollide = false
 	end
 
@@ -1063,7 +996,7 @@ local function buildPlaza(folder: Folder)
 	end
 
 	-- The dais: three marble steps, a gold compass star on top.
-	local marble = Color3.fromRGB(240, 236, 228)
+	local marble = Color3.fromRGB(198, 192, 184)
 	for step, radius in { 11, 9, 7 } do
 		local disc = makeDisc(
 			if step == 3 then "SpawnDaisTop" else `SpawnDais{step}`,
@@ -1072,7 +1005,7 @@ local function buildPlaza(folder: Folder)
 			DAIS_STEP,
 			folder
 		)
-		disc.Color = if step == 2 then Color3.fromRGB(214, 206, 194) else marble
+		disc.Color = if step == 2 then Color3.fromRGB(172, 166, 158) else marble
 		disc.Material = Enum.Material.Marble
 	end
 	for index, turn in { 0, math.rad(45) } do
@@ -1081,11 +1014,11 @@ local function buildPlaza(folder: Folder)
 			Vector3.new(5.6, 0.06, 5.6),
 			CFrame.new(CENTER.X, DAIS_TOP + 0.03 + index * 0.01, CENTER.Z)
 				* CFrame.Angles(0, turn, 0),
-			GOLD,
-			Enum.Material.Neon,
+			Color3.fromRGB(184, 146, 62),
+			Enum.Material.SmoothPlastic,
 			folder
 		)
-		point.Transparency = 0.25
+		point.Reflectance = 0.15
 		point.CanCollide = false
 	end
 
@@ -1103,19 +1036,6 @@ local function buildPlaza(folder: Folder)
 	spawnLocation.Neutral = true
 	spawnLocation.Parent = folder
 	arenaSpawn = spawnLocation
-
-	-- A ring of street lamps round the dais, with lights strung between them.
-	local lamps = 8
-	local tops: { Vector3 } = {}
-	for index = 1, lamps do
-		local angle = (index - 0.5) / lamps * math.pi * 2
-		local base =
-			Vector3.new(CENTER.X + math.cos(angle) * 22, PLAZA_TOP, CENTER.Z + math.sin(angle) * 22)
-		table.insert(tops, buildLamp(base, folder))
-	end
-	for index = 1, lamps do
-		buildGarland(tops[index], tops[index % lamps + 1], 1.4, folder)
-	end
 
 	buildStall(folder)
 

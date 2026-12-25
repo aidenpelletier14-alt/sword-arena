@@ -34,6 +34,7 @@ local AdminService = {}
 
 local notice: RemoteEvent
 local adminAction: RemoteEvent
+local adminReply: RemoteEvent
 
 -- UserIds with owner powers: the configured ones, plus whatever the owner's
 -- username resolves to at startup.
@@ -370,6 +371,27 @@ COMMANDS.unban = {
 -- Running a command
 --------------------------------------------------------------------------------
 
+-- Every refusal and error reply starts with one of these. Anything else is a
+-- command that went through.
+local FAILURE_PREFIXES = {
+	"Usage",
+	"Only the owner",
+	"No single player",
+	"No Roblox user",
+	"Say which",
+	"You can't",
+	"That failed",
+}
+
+function AdminService.succeeded(reply: string): boolean
+	for _, prefix in FAILURE_PREFIXES do
+		if string.sub(reply, 1, #prefix) == prefix then
+			return false
+		end
+	end
+	return true
+end
+
 -- Parses and runs one chat line. Returns the reply it sent, or nil if the line
 -- was not a command. Public so the smoke test can drive it.
 function AdminService.run(player: Player, text: string): string?
@@ -398,6 +420,9 @@ function AdminService.run(player: Player, text: string): string?
 	if notice then
 		notice:FireClient(player, reply)
 	end
+	if adminReply then
+		adminReply:FireClient(player, reply, AdminService.succeeded(reply))
+	end
 	return reply
 end
 
@@ -411,6 +436,12 @@ end
 -- target must look like a Roblox username, and values and reasons are
 -- length-limited and stripped of anything a command could trip on.
 local PANEL_ACTIONS: { [string]: (target: string, value: string, reason: string) -> string } = {
+	giveme = function(_target, value)
+		return `/give_time {value}`
+	end,
+	giveothers = function(_target, value)
+		return `/give_others_time others {value}`
+	end,
 	give = function(target, value)
 		return `/give_others_time {target} {value}`
 	end,
@@ -528,6 +559,7 @@ end
 function AdminService.init()
 	notice = Remotes.get("Notice")
 	adminAction = Remotes.get("AdminAction")
+	adminReply = Remotes.get("AdminReply")
 end
 
 function AdminService.start()

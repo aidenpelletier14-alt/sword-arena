@@ -85,7 +85,7 @@ returns a table with `init` and/or `start`.
 | `server/Systems/StatsService` | Session-only leaderstats (Kills, Time) |
 | `client/Controllers/SwordController` | Mouse input, the swing animation and trail, hit sparks and camera kick |
 | `client/Controllers/HudController` | Time balance, zone status, sword shop, kill feed |
-| `client/Controllers/OwnerPanelController` | The OWNER tab and panel, shown only to the owner |
+| `client/Controllers/OwnerPanelController` | The OWNER tab and its five-tab panel, shown only to the owner |
 
 Only `TimeService` can create or destroy time. `SwordService` asks it to spend
 and treats a `false` return as "the purchase did not happen", so there is one
@@ -120,14 +120,25 @@ Anyone else who types one is told no.
 | `/timeout <player> <length> [reason]` | Bans them for a while: `30s`, `10m`, `2h`, `1d` |
 | `/unban <username>` | Lifts a ban or timeout |
 
-The owner also gets an **OWNER** tab above the SWORDS tab. It lists everyone
-in the server with their time, and each row has **+TIME**, **SET**, **KICK**,
-**TIMEOUT** and **BAN** buttons, using the amount, length and reason typed at
-the top. **GIVE EVERYONE** and **UNBAN** sit beside them. BAN asks "SURE?"
-first. Owners' rows have no kick, timeout or ban buttons. The panel is only a
-convenience: each button sends the server an `AdminAction`, which runs the
-same command the owner could have typed — same owner check, same validation
-— and rejects anything malformed outright.
+The owner also gets an **OWNER** tab above the SWORDS tab. It opens a panel
+with five tabs along the top, in order:
+
+| Tab | Does |
+| --- | --- |
+| **Give Time to Me** | Your balance, an amount box with quick amounts (100 to 10M), and one button: GIVE ME 2,500 TIME |
+| **Give Time to Everyone** | Players online, an amount, an *Include me* tick box, and one button that says how many it reaches |
+| **Ban** | Pick a player, add a reason, press BAN twice. Unban by username sits underneath |
+| **Timeout** | Pick a player, pick a length (1m to 1d) or type one, add a reason |
+| **Kick** | Pick a player, add a reason |
+
+Each page says in a line what it does, and its button spells out exactly what
+will happen. The player picker shows each player's headshot, name, username
+and time; owners are listed but cannot be picked. A status bar along the
+bottom shows the server's reply with a ✓ or ✕.
+
+The panel is only a convenience: each button sends the server an
+`AdminAction`, which runs the same command the owner could have typed — same
+owner check, same validation — and rejects anything malformed outright.
 
 `<players>` is a name or display name (the start of one is enough if no one
 else matches), several separated by commas (`bob,charlie`), or `me`, `all`,
@@ -162,16 +173,17 @@ anything, and needs no uploaded assets.
   the lights run along the wall.
 - **The arena** has a 175-stud radius (350 across), a solid 15-stud ice wall
   with string lights along the top, and a glass roof springing from it. The
-  glass is solid, so there is no way out over the top. About 2,000 anchored
+  glass is solid, so there is no way out over the top. About 1,800 anchored
   parts in total.
-- **The plaza** is an 80-stud square of soft two-tone stone ringed with red
-  brick and a gold inlay line, behind a stone kerb with snow along it. In the
-  middle, the spawn: a three-step marble dais with a gold compass star. Round
-  it, eight Victorian street lamps with warm light and fairy-light garlands
-  strung between them. Along the back, a wooden market stall with a snowy
-  A-frame roof over the sword pads. A candy-cane gate on each side reads SAFE
-  ZONE. The decorated tree sits in one corner with its presents, a snowman in
-  the opposite one, the leaderboards on the west side and benches on the east.
+- **The plaza** is an 80-stud square of muted two-tone stone ringed with deep
+  red brick and a gold inlay line, behind a stone kerb with snow along it. In
+  the middle, the spawn: a three-step marble dais with a gold compass star.
+  It is kept deliberately dim — mid-tone stone and marble, no neon and no
+  lights right round the spawn. Along the back, a wooden market stall with a
+  snowy A-frame roof and fairy lights over the sword pads. A candy-cane gate
+  on each side reads SAFE ZONE. The decorated tree sits in one corner with its
+  presents, a snowman in the opposite one, the leaderboards on the west side
+  and benches on the east.
 - **Pines** are faceted cones: each tier is eight WedgeParts round the trunk,
   backs on the axis and fronts on the rim, so they rise to a peak. Tiers
   alternate by half a facet so the edges do not line up, and lumps of snow sit
@@ -248,16 +260,20 @@ lune run tools/smoke.luau smoke.rbxl boot
   builds a name tag and the leaderboards, gives a stand-in player a sword and
   checks its trail, measures which way each guard bends, checks no cone wedge
   shares a bottom plane with another, checks every post is truly upright, and
-  scans every part in the arena for a NaN transform. It drives the owner
-  panel's server side as the owner, as a stranger and with malformed input.
+  scans every part in the arena for a NaN transform. It checks there are no
+  lamps, no fairy lights and no neon right round the spawn. It drives the
+  owner panel's server side as the owner, as a stranger and with malformed
+  input.
 - **client** builds the whole HUD, opens and closes the shop, and starts the
   sword controller. It then puts a sword in a stand-in player's hand, wires
   it up twice the way the Backpack and the character both do, clicks it, and
   checks exactly one swing reaches the server; that a quick second click is a
   heavy strike; that the click moves the sword; and that every swing stays in
-  one straight plane and points the blade straight out. It shows the owner the
-  OWNER tab, presses +TIME and checks what is sent, checks the owner's own row
-  has no BAN, and checks BAN needs a second press.
+  one straight plane and points the blade straight out. Then it opens the
+  owner panel and works through it: the five tabs are there and in order,
+  each shows only its page, every page's button says the right thing and
+  sends the right action, BAN needs a player and two presses and refuses an
+  owner, and the status bar shows the server's reply.
 - **boot** runs the real `init.server.luau`, with broken leftover modules
   planted in the place, and checks they are cleaned up and nothing is
   reported as an error.

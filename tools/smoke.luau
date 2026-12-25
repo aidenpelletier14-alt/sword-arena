@@ -62,6 +62,21 @@ local function signal(key: string?)
 	return sig
 end
 
+-- A stable identity for an instance. Signals are keyed by this rather than by
+-- the instance's path: a GUI wires its buttons up before it is parented into
+-- PlayerGui, so the path changes afterwards and a path key would point at a
+-- different signal. In Roblox an event belongs to the object, not its path.
+local nextHarnessId = 0
+function harnessId(instance): number
+	local id = instance:GetAttribute("HarnessId")
+	if typeof(id) ~= "number" then
+		nextHarnessId += 1
+		id = nextHarnessId
+		instance:SetAttribute("HarnessId", id)
+	end
+	return id
+end
+
 -- Every RemoteEvent:FireServer call, so a test can count what reached the
 -- server.
 firedToServer = {} :: { { remote: string, args: { any } } }
@@ -148,6 +163,7 @@ roblox.implementMethod("RemoteEvent", "FireServer", function(self, ...)
 	table.insert(firedToServer, { remote = self.Name, args = { ... } })
 end)
 roblox.implementMethod("Instance", "GetAttributeChangedSignal", function() return signal() end)
+roblox.implementMethod("Instance", "GetPropertyChangedSignal", function() return signal() end)
 roblox.implementMethod("TweenService", "Create", function(_, instance, _info, goals)
 	return {
 		Play = function()
@@ -168,7 +184,7 @@ for _, pair in {
 	{ "Instance", "Destroying" }, { "Tool", "Activated" }, { "Instance", "ChildAdded" },
 } do
 	roblox.implementProperty(pair[1], pair[2], function(instance)
-		return signal(instance:GetFullName() .. "::" .. pair[2])
+		return signal(`{harnessId(instance)}::{pair[2]}`)
 	end)
 end
 
@@ -402,13 +418,23 @@ elseif runClient then
 
 	-- The owner panel.
 	local ownerPanel
-	-- Lune has no default DisplayName; every real Roblox player has one.
+	-- Lune has no defaults for DisplayName, UserId or a camera's viewport;
+	-- every real Roblox player and client has them.
 	localPlayer:SetAttribute("IsOwner", true)
 	localPlayer.Name = "Nickibadbae23"
 	pcall(function() (localPlayer :: any).DisplayName = "Jake" end)
+	pcall(function() (localPlayer :: any).UserId = 999 end)
+	local camera = workspace.CurrentCamera or workspace:FindFirstChildOfClass("Camera")
+	if not camera then
+		camera = Instance.new("Camera")
+		camera.Parent = workspace
+		pcall(function() (workspace :: any).CurrentCamera = camera end)
+	end
+	pcall(function() (camera :: any).ViewportSize = roblox.Vector2.new(1920, 1080) end)
 	local bob = Instance.new("Player")
 	bob.Name = "Bob"
 	pcall(function() (bob :: any).DisplayName = "Bob" end)
+	pcall(function() (bob :: any).UserId = 2 end)
 	bob.Parent = game:GetService("Players")
 	bob:SetAttribute("IsOwner", false)
 
@@ -432,31 +458,109 @@ elseif runClient then
 		return list
 	end
 
-	step("the panel lists players; +TIME sends a give for that player", function()
-		ownerPanel.setOpen(true)
-		local listFrame = playerGui:FindFirstChild("OwnerPanel"):FindFirstChild("Panel"):FindFirstChild("Players")
-		local bobRow = listFrame:FindFirstChild("Row_Bob")
-		local ownRow = listFrame:FindFirstChild("Row_Nickibadbae23")
-		assert(bobRow and ownRow, "a player is missing from the list")
-		assert(ownRow:FindFirstChild("BanButton", true) == nil, "the owner's own row offers BAN")
+	local function adminActions()
+		local list = {}
+		for _, call in firedToServer do
+			if call.remote == "AdminAction" then table.insert(list, call.args) end
+		end
+		return list
+	end
+	local function lastAction() local a = adminActions(); return a[#a] end
 
-		bobRow:FindFirstChild("GiveButton", true).Activated:Fire()
-		local sent = adminActions()
-		local last = sent[#sent]
-		print(`  info  +TIME sent: {last[1]} {last[2]} {last[3]}`)
-		assert(last[1] == "give" and last[2] == "Bob" and last[3] == "1000", "wrong give action sent")
+	local panelRoot = playerGui:FindFirstChild("OwnerPanel"):FindFirstChild("Panel")
+	local function page(id) return panelRoot:FindFirstChild(`Page_{id}`) end
+	local function press(b) b.Activated:Fire(); ownerPanel.refresh() end
+
+	step("five tabs along the top, in order", function()
+		ownerPanel.setOpen(true)
+		local bar = panelRoot:FindFirstChild("Tabs")
+		local order = {}
+		for _, child in bar:GetChildren() do
+			if child:IsA("TextButton") then order[child.LayoutOrder] = child:FindFirstChild("Label").Text:gsub("\n", " ") end
+		end
+		local got = table.concat(order, " | ")
+		print(`  info  tabs: {got}`)
+		assert(got == "Give Time to Me | Give Time to Everyone | Ban | Timeout | Kick", "tabs are wrong or out of order")
 	end)
 
-	step("BAN needs a second press before it is sent", function()
-		local listFrame = playerGui:FindFirstChild("OwnerPanel"):FindFirstChild("Panel"):FindFirstChild("Players")
-		local ban = listFrame:FindFirstChild("Row_Bob"):FindFirstChild("BanButton", true)
+	step("each tab shows only its own page", function()
+		for _, id in { "GiveMe", "GiveAll", "Ban", "Timeout", "Kick" } do
+			ownerPanel.selectTab(id)
+			for _, other in { "GiveMe", "GiveAll", "Ban", "Timeout", "Kick" } do
+				assert(page(other).Visible == (other == id), `{other} visible while on {id}`)
+			end
+		end
+	end)
+
+	step("Give Time to Me: the button says the amount and sends giveme", function()
+		ownerPanel.selectTab("GiveMe")
+		page("GiveMe"):FindFirstChild("Amount").Text = "2.5k"
+		ownerPanel.refresh()
+		local go = page("GiveMe"):FindFirstChild("GoButton")
+		print(`  info  button reads "{go.Text}"`)
+		assert(go.Text == "GIVE ME 2,500 TIME", "button text is wrong")
+		press(go)
+		local a = lastAction()
+		assert(a[1] == "giveme" and a[3] == "2.5k", "wrong action sent")
+	end)
+
+	step("Give Time to Everyone: unticking Include me sends giveothers", function()
+		ownerPanel.selectTab("GiveAll")
+		press(page("GiveAll"):FindFirstChild("Chip_10k"))
+		press(page("GiveAll"):FindFirstChild("IncludeMe"))
+		local go = page("GiveAll"):FindFirstChild("GoButton")
+		print(`  info  button reads "{go.Text}"`)
+		press(go)
+		local a = lastAction()
+		assert(a[1] == "giveothers" and a[3] == "10k", "wrong action sent")
+	end)
+
+	step("Ban: needs a player, refuses an owner, and asks twice", function()
+		ownerPanel.selectTab("Ban")
+		local go = page("Ban"):FindFirstChild("GoButton")
 		local before = #adminActions()
-		ban.Activated:Fire()
-		assert(#adminActions() == before, "BAN was sent on the first press")
-		assert(ban.Text == "SURE?", "BAN did not ask for confirmation")
-		ban.Activated:Fire()
-		local sent = adminActions()
-		assert(#sent == before + 1 and sent[#sent][1] == "ban", "BAN was not sent on the second press")
+		press(go)
+		assert(#adminActions() == before, "BAN sent with nobody picked")
+
+		local picker = page("Ban"):FindFirstChild("Picker")
+		press(picker:FindFirstChild("Card_Nickibadbae23"))
+		assert(go.Text == "PICK A PLAYER FIRST", "an owner could be picked")
+
+		press(picker:FindFirstChild("Card_Bob"))
+		assert(go.Text == "BAN Bob", `button reads "{go.Text}"`)
+		page("Ban"):FindFirstChild("Reason").Text = "griefing"
+		go.Activated:Fire()
+		assert(#adminActions() == before, "BAN sent on the first press")
+		go.Activated:Fire()
+		local a = lastAction()
+		assert(a[1] == "ban" and a[2] == "Bob" and a[4] == "griefing", "wrong ban sent")
+	end)
+
+	step("Timeout: the 1H chip sets the length and the button sends it", function()
+		ownerPanel.selectTab("Timeout")
+		press(page("Timeout"):FindFirstChild("Length_1h"))
+		local go = page("Timeout"):FindFirstChild("GoButton")
+		print(`  info  button reads "{go.Text}"`)
+		assert(go.Text == "TIME OUT Bob FOR 1H", "button text is wrong")
+		press(go)
+		local a = lastAction()
+		assert(a[1] == "timeout" and a[2] == "Bob" and a[3] == "1h", "wrong timeout sent")
+	end)
+
+	step("Kick: sends the reason", function()
+		ownerPanel.selectTab("Kick")
+		page("Kick"):FindFirstChild("Reason").Text = "spamming"
+		press(page("Kick"):FindFirstChild("GoButton"))
+		local a = lastAction()
+		assert(a[1] == "kick" and a[2] == "Bob" and a[4] == "spamming", "wrong kick sent")
+	end)
+
+	step("the status bar shows what the server said", function()
+		local remotes = game:GetService("ReplicatedStorage"):FindFirstChild("Remotes")
+		remotes:FindFirstChild("AdminReply").OnClientEvent:Fire("Kicked Bob.", true)
+		local text = panelRoot:FindFirstChild("StatusBar"):FindFirstChild("Status").Text
+		print(`  info  status reads "{text}"`)
+		assert(text:find("Kicked Bob") and text:sub(1, 3) == "✓", "status bar did not update")
 	end)
 
 	local count = 0
@@ -780,6 +884,23 @@ if not runClient and not runBoot and workspace:FindFirstChild("Arena") then
 		local reply = admin.panelAction(owner, "give", "Bob", "500", "")
 		assert(time.totalFor(bob) - before == 500, `Bob got {time.totalFor(bob) - before}: {reply}`)
 	end)
+	step("panel: Give Time to Me adds to the owner only", function()
+		local mine, bobs = time.totalFor(owner), time.totalFor(bob)
+		admin.panelAction(owner, "giveme", "", "2.5k", "")
+		assert(time.totalFor(owner) - mine == 2500, "owner did not get 2,500")
+		assert(time.totalFor(bob) == bobs, "someone else got time from Give Time to Me")
+	end)
+	step("panel: Give Time to Everyone without me leaves the owner out", function()
+		local mine, charlies = time.totalFor(owner), time.totalFor(charlie)
+		admin.panelAction(owner, "giveothers", "", "300", "")
+		assert(time.totalFor(charlie) - charlies == 300, "Charlie did not get 300")
+		assert(time.totalFor(owner) == mine, "the owner was included")
+	end)
+	step("replies are flagged as worked or failed", function()
+		assert(admin.succeeded("Gave you 500 time.") == true, "a success was flagged as a failure")
+		assert(admin.succeeded("Usage: /give_time <amount>") == false, "a usage error was flagged as success")
+		assert(admin.succeeded("Only the owner can use that.") == false, "a refusal was flagged as success")
+	end)
 	step("panel: a stranger's button press is refused", function()
 		local before = time.totalFor(charlie)
 		admin.panelAction(bob, "give", "Charlie", "500", "")
@@ -901,6 +1022,25 @@ if not runClient and not runBoot and workspace:FindFirstChild("Arena") then
 		end
 		assert(nearest and nearest.d < 1, "no tree in the plaza corner")
 		print(`  info  plaza tree trunk {string.format("%.1f", nearest.part.Size.Y)} studs diameter {string.format("%.2f", nearest.part.Size.Y)}`)
+	end)
+
+	step("no lamps or fairy lights round the spawn, and no neon under your feet", function()
+		local Config = requireModule(Shared:FindFirstChild("Config"))
+		local center = Config.ARENA.CENTER
+		local lamps, nearBulbs, nearNeon = 0, 0, 0
+		for _, part in arenaFolder():GetDescendants() do
+			if part:IsA("BasePart") then
+				if part.Name:match("^Lamp") then lamps += 1 end
+				local p = part.CFrame.Position
+				local flat = math.sqrt((p.X - center.X) ^ 2 + (p.Z - center.Z) ^ 2)
+				if part.Name == "GarlandBulb" and flat < 20 then nearBulbs += 1 end
+				if part.Material == roblox.Enum.Material.Neon and flat < 12 then nearNeon += 1 end
+			end
+		end
+		print(`  info  lamp parts {lamps}, bulbs within 20 studs {nearBulbs}, neon within 12 studs {nearNeon}`)
+		assert(lamps == 0, "street lamps are still there")
+		assert(nearBulbs == 0, "fairy lights still hang round the spawn")
+		assert(nearNeon == 0, "there is still neon at the spawn")
 	end)
 
 	step("upright posts are really upright", function()
