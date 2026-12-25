@@ -2136,15 +2136,15 @@ if not runClient and not runBoot and workspace:FindFirstChild("Arena") then
 			assert(gap <= reach(rise) - 1.5, `jump {index} is {gap} studs: too far (a jump covers {reach(rise)})`)
 			if gap >= 3 then real += 1 end
 		end
-		assert(real >= 20, `only {real} real jumps`)
+		assert(real >= 15, `only {real} real jumps`)
 
 		-- And comfortable: short hops, small steps up, room to land.
 		for index = 2, #steps do
 			local a, b = steps[index - 1], steps[index]
-			assert(footGap(a, b, true) <= 5, `jump {index} is long`)
-			assert(b.height - a.height <= 2.4 + 1e-6, `step {index} goes up a lot`)
+			assert(footGap(a, b, true) <= 4.2, `jump {index} is long`)
+			assert(b.height - a.height <= 2 + 1e-6, `step {index} goes up a lot`)
 			local narrow = math.min(b.width, b.depth)
-			assert(narrow >= (if b.kind == "Beam" then 1.8 else 3) - 1e-6, `piece {index} is small to land on`)
+			assert(narrow >= (if b.kind == "Beam" then 2.6 else 4) - 1e-6, `piece {index} is small to land on`)
 			-- A bridge is reached from level, so its red bar is easy to clear.
 			if b.kind == "Bridge" then
 				assert(math.abs(b.height - a.height) < 1e-6, `bridge {index} is reached from below`)

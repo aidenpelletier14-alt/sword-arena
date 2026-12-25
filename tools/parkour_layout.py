@@ -26,29 +26,30 @@ def path(s):
 
 # kind, along, across, gap before (to the safe part), rise, guard (lava at the near end)
 PLAN = [
-    ("Present", 4.0, 4.0, 3.0, 1.6, 0),
-    ("Disc", 3.2, 3.2, 3.6, 2.4, 0),
-    ("Pad", 6.0, 3.4, 3.6, 1.6, 2.2),
-    ("Present", 3.0, 3.0, 3.6, 2.4, 0),
-    ("Ice", 3.0, 3.0, 3.6, 2.4, 0),
-    ("Bridge", 12.0, 3.2, 4.4, 0.0, 1.0),
-    ("Disc", 3.0, 3.0, 4.0, 2.4, 0),
-    ("Present", 3.0, 3.0, 3.6, 2.4, 0),
-    ("Beam", 8.0, 1.8, 3.6, 0.4, 0),
-    ("Ice", 3.0, 3.0, 3.6, 2.4, 0),
-    ("Pad", 6.0, 3.4, 3.6, 1.6, 2.2),
-    ("Disc", 3.0, 3.0, 3.6, 2.4, 0),
-    ("Present", 3.0, 3.0, 3.6, 2.4, 0),
-    ("Bridge", 12.0, 3.2, 4.4, 0.0, 1.0),
-    ("Ice", 3.0, 3.0, 4.0, 2.4, 0),
-    ("Beam", 8.0, 1.8, 3.6, 0.4, 0),
-    ("Disc", 3.0, 3.0, 3.6, 2.4, 0),
-    ("Pad", 6.0, 3.4, 3.6, 1.6, 2.2),
-    ("Present", 3.0, 3.0, 4.0, 2.4, 0),
-    ("Bridge", 12.0, 3.2, 4.4, 0.0, 1.0),
-    ("Ice", 3.0, 3.0, 4.0, 2.4, 0),
+    ("Present", 4.4, 4.4, 2.8, 1.4, 0),
+    ("Disc", 4.2, 4.2, 3.6, 2.0, 0),
+    ("Pad", 7.0, 4.2, 3.6, 1.2, 2.2),
+    ("Present", 4.2, 4.2, 3.6, 2.0, 0),
+    ("Ice", 4.0, 4.0, 3.6, 2.0, 0),
+    ("Bridge", 12.0, 4.0, 4.0, 0.0, 0.8),
+    ("Disc", 4.2, 4.2, 3.6, 2.0, 0),
+    ("Present", 4.0, 4.0, 3.6, 2.0, 0),
+    ("Beam", 8.0, 2.6, 3.6, 0.4, 0),
+    ("Ice", 4.0, 4.0, 3.6, 2.0, 0),
+    ("Pad", 7.0, 4.2, 3.6, 1.2, 2.2),
+    ("Disc", 4.2, 4.2, 3.6, 2.0, 0),
+    ("Present", 4.0, 4.0, 3.6, 2.0, 0),
+    ("Bridge", 12.0, 4.0, 4.0, 0.0, 0.8),
+    ("Ice", 4.0, 4.0, 3.6, 2.0, 0),
+    ("Beam", 8.0, 2.6, 3.6, 0.4, 0),
+    ("Disc", 4.2, 4.2, 3.6, 2.0, 0),
+    ("Pad", 7.0, 4.2, 3.6, 1.2, 2.2),
+    ("Present", 4.0, 4.0, 3.8, 2.0, 0),
+    ("Bridge", 12.0, 4.0, 4.0, 0.0, 0.8),
+    ("Ice", 4.0, 4.0, 3.6, 2.0, 0),
 ]
-FINAL = ("Present", 3.0, 3.0, 2.4)   # the last step, turned in toward the top
+
+FINAL = ("Present", 4.0, 4.0, 2.0)   # the last step, turned in toward the top
 TOP_RADIUS = 8.5
 # A character reaches a stud or two past the jump itself (its feet hang
 # over the edges): skipping a piece must still fall this far short.
@@ -68,13 +69,13 @@ for kind, along, across, gap, rise, guard in PLAN:
 # The final step: in from the spiral toward the middle, then the top.
 last = steps[-1]
 phi_last = math.atan2(last["z"] - CZ, last["x"] - CX)
-phi_final = phi_last + 0.26
-r_final = TOP_RADIUS + 4.5 + FINAL[1] / 2
+phi_final = phi_last + 0.34
+r_final = TOP_RADIUS + 4.0 + FINAL[1] / 2
 fx, fz = CX + r_final * math.cos(phi_final), CZ + r_final * math.sin(phi_final)
 ux, uz = -(fx - CX) / r_final, -(fz - CZ) / r_final
 h += FINAL[3]
 steps.append(dict(kind=FINAL[0], x=fx, z=fz, h=h, along=FINAL[1], across=FINAL[2], yaw=math.atan2(ux, uz), guard=0.0, s=0))
-h += 2.4
+h += 2.0
 steps.append(dict(kind="Top", x=CX, z=CZ, h=h, along=TOP_RADIUS * 2, across=TOP_RADIUS * 2, yaw=0.0, guard=0.0, s=0))
 
 ROUND = {"Disc", "Top"}

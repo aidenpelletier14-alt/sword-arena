@@ -42,12 +42,12 @@ Solo works: there are no rounds and no minimum player count.
   Christmas tree** rises out of the clouds, and the course winds once round
   it: wrapped presents with bows, peppermint discs, blocks of ice hung with
   icicles, flat candy-cane planks, gingerbread bridges and dark stone pads,
-  24 pieces up to a round platform 41 studs up, ringed with candy-cane posts
+  24 pieces up to a round platform 34 studs up, ringed with candy-cane posts
   and lights under a great gold star. On top is a **20x time zone that never
   ends**; it pays only up there.
-  - **Easy to follow, one by one.** The pieces are at least 3 studs across
-    (the planks 1.8), every jump is at most 5 studs and every step up at
-    most 2.4, all well inside a normal Roblox jump. No piece can be skipped:
+  - **Easy, one by one.** The pieces are at least 4 studs across (the
+    planks 2.6), every jump is at most about 4 studs and every step up at
+    most 2, all well inside a normal Roblox jump. No piece can be skipped:
     from any piece only the next is in reach (even a perfect jump, feet
     stretched over both edges, falls two studs short of the one after), and
     the next lap is always far overhead.
