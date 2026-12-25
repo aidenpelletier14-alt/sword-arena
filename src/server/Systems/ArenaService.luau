@@ -33,6 +33,8 @@ local buildFailures: { string } = {}
 local CENTER = ARENA.CENTER
 local FLOOR_TOP = CENTER.Y + 2
 local PLAZA_HALF = ARENA.PLAZA_SIZE / 2
+-- How far out from the middle the carpet runners start: just past the dais.
+local DAIS_RUNNER_START = 11.2
 local PARKOUR = Config.PARKOUR
 -- The plaza is raised a little off the snow.
 local PLAZA_BASE_TOP = FLOOR_TOP + 0.8
@@ -502,7 +504,34 @@ local function buildPresent(
 	folder: Instance
 )
 	local frame = CFrame.new(base + Vector3.new(0, size.Y / 2, 0)) * CFrame.Angles(0, turn, 0)
-	makePart("Present", size, frame, color, Enum.Material.SmoothPlastic, folder)
+	local box = makePart("Present", size, frame, color, Enum.Material.SmoothPlastic, folder)
+
+	-- A soft glow in the present's own colour, breathing slowly on each
+	-- screen (WorldController), and the odd twinkle. Gentle on purpose.
+	local glow = Instance.new("PointLight")
+	glow.Name = "Glow"
+	glow.Color = color:Lerp(Color3.fromRGB(255, 236, 200), 0.45)
+	glow.Brightness = 0.55
+	glow.Range = 7
+	glow.Shadows = false
+	glow:SetAttribute("GlowPulse", 0.55)
+	glow.Parent = box
+	local twinkle = Instance.new("ParticleEmitter")
+	twinkle.Name = "Twinkle"
+	twinkle.Rate = 1.2
+	twinkle.Lifetime = NumberRange.new(1.2, 2)
+	twinkle.Speed = NumberRange.new(0.3, 0.8)
+	twinkle.SpreadAngle = Vector2.new(30, 30)
+	twinkle.EmissionDirection = Enum.NormalId.Top
+	twinkle.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0),
+		NumberSequenceKeypoint.new(0.3, 0.14),
+		NumberSequenceKeypoint.new(1, 0),
+	})
+	twinkle.Color = ColorSequence.new(Color3.fromRGB(255, 240, 200), ribbon)
+	twinkle.LightEmission = 1
+	twinkle:SetAttribute("VisualEffect", true)
+	twinkle.Parent = box
 
 	for _, across in
 		{
@@ -1097,6 +1126,107 @@ local function buildPlaza(folder: Folder)
 		)
 		point.Reflectance = 0.15
 		point.CanCollide = false
+	end
+
+	-- A ring of red and gold laid into the floor round the dais.
+	local mosaic = 13.2
+	local pieces = 48
+	for index = 0, pieces - 1 do
+		local a0 = index / pieces * math.pi * 2
+		local a1 = (index + 1) / pieces * math.pi * 2
+		local p0 = Vector3.new(
+			CENTER.X + math.cos(a0) * mosaic,
+			PLAZA_TOP + 0.02,
+			CENTER.Z + math.sin(a0) * mosaic
+		)
+		local p1 = Vector3.new(
+			CENTER.X + math.cos(a1) * mosaic,
+			PLAZA_TOP + 0.02,
+			CENTER.Z + math.sin(a1) * mosaic
+		)
+		local band = makePart(
+			"Mosaic",
+			Vector3.new(1.3, 0.04, (p1 - p0).Magnitude + 0.04),
+			CFrame.lookAt((p0 + p1) / 2, p1),
+			if index % 2 == 0 then Color3.fromRGB(150, 40, 40) else Color3.fromRGB(122, 30, 32),
+			Enum.Material.SmoothPlastic,
+			folder
+		)
+		band.CanCollide = false
+		if index % 4 == 0 then
+			local a = (a0 + a1) / 2
+			local stud = makePart(
+				"MosaicStar",
+				Vector3.new(0.7, 0.05, 0.7),
+				CFrame.new(
+					CENTER.X + math.cos(a) * mosaic,
+					PLAZA_TOP + 0.03,
+					CENTER.Z + math.sin(a) * mosaic
+				) * CFrame.Angles(0, a + math.rad(45), 0),
+				Color3.fromRGB(196, 156, 70),
+				Enum.Material.SmoothPlastic,
+				folder
+			)
+			stud.Reflectance = 0.12
+			stud.CanCollide = false
+		end
+	end
+
+	-- Red runners from the dais: one to the sword stall, one to the gate on
+	-- the parkour's side.
+	for _, run in
+		{
+			{ from = -DAIS_RUNNER_START, to = -PLAZA_HALF + 16 },
+			{ from = DAIS_RUNNER_START, to = PLAZA_HALF - 1.5 },
+		}
+	do
+		local length = math.abs(run.to - run.from)
+		local mid = CENTER.Z + (run.from + run.to) / 2
+		local carpet = makePart(
+			"Runner",
+			Vector3.new(4.2, 0.05, length),
+			CFrame.new(CENTER.X, PLAZA_TOP + 0.03, mid),
+			Color3.fromRGB(150, 28, 34),
+			Enum.Material.Fabric,
+			folder
+		)
+		carpet.CanCollide = false
+		for _, side in { -1, 1 } do
+			local trim = makePart(
+				"RunnerTrim",
+				Vector3.new(0.3, 0.06, length),
+				CFrame.new(CENTER.X + side * 2.25, PLAZA_TOP + 0.035, mid),
+				Color3.fromRGB(196, 156, 70),
+				Enum.Material.SmoothPlastic,
+				folder
+			)
+			trim.CanCollide = false
+		end
+	end
+
+	-- Two wooden planters with small snowy pines, in the corners either side
+	-- of the stall.
+	for _, side in { -1, 1 } do
+		local spot =
+			Vector3.new(CENTER.X + side * (PLAZA_HALF - 6), PLAZA_TOP, CENTER.Z - PLAZA_HALF + 6)
+		makePart(
+			"Planter",
+			Vector3.new(4.4, 1.6, 4.4),
+			CFrame.new(spot + Vector3.new(0, 0.8, 0)),
+			Color3.fromRGB(104, 66, 42),
+			Enum.Material.WoodPlanks,
+			folder
+		)
+		local soil = makePart(
+			"PlanterSnow",
+			Vector3.new(4, 0.2, 4),
+			CFrame.new(spot + Vector3.new(0, 1.62, 0)),
+			SNOW,
+			Enum.Material.Snow,
+			folder
+		)
+		soil.CanCollide = false
+		buildPine(spot + Vector3.new(0, 1.6, 0), 0.6, false, folder)
 	end
 
 	-- The spawn itself: a thin invisible sheet lying on the dais.

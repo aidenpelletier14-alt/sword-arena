@@ -351,14 +351,33 @@ local function buildSword(stats: SwordStats): Tool
 		)
 	end
 
+	-- A metal ring at each end of the wrap.
+	for _, z in { -gripEnd + 0.05, gripEnd - 0.05 } do
+		cylinder("Ferrule", 0.1, 0.5, z, stats.pommelColor, Enum.Material.Metal)
+	end
+
 	---------------------------------------------------------------- pommel
 
+	local gemAt: number
 	if stats.pommelStyle == "Ball" then
 		cylinder("PommelCollar", 0.12, 0.46, gripEnd + 0.06, stats.pommelColor, Enum.Material.Metal)
 		ball("Pommel", 0.58, gripEnd + 0.34, stats.pommelColor)
+		gemAt = gripEnd + 0.6
 	else
 		cylinder("PommelCap", 0.3, 0.52, gripEnd + 0.15, stats.pommelColor, Enum.Material.Metal)
 		cylinder("PommelRim", 0.08, 0.6, gripEnd + 0.3, stats.pommelColor, Enum.Material.Metal)
+		gemAt = gripEnd + 0.35
+	end
+	if stats.pommelGem then
+		local gem = piece(
+			"PommelGem",
+			"Part",
+			Vector3.new(0.22, 0.22, 0.22),
+			CFrame.new(0, 0, gemAt),
+			stats.pommelGem,
+			Enum.Material.Neon
+		);
+		(gem :: Part).Shape = Enum.PartType.Ball
 	end
 
 	---------------------------------------------------------------- guard
@@ -411,8 +430,8 @@ local function buildSword(stats: SwordStats): Tool
 		for _, side in { -1, 1 } do
 			local tag = if side < 0 then "L" else "R"
 			disc(`Gear{tag}`, 0.3, 0.46, side * 0.98, stats.guardColor, Enum.Material.Metal)
-			for tooth = 0, 5 do
-				local a = tooth / 6 * math.pi * 2
+			for tooth = 0, 7 do
+				local a = tooth / 8 * math.pi * 2
 				piece(
 					`GearTooth{tag}`,
 					"Part",
@@ -429,13 +448,16 @@ local function buildSword(stats: SwordStats): Tool
 		local ink = Color3.fromRGB(34, 28, 24)
 		for _, face in { -1, 1 } do
 			local x = face * 0.25
-			for mark = 0, 3 do
-				local a = mark * math.pi / 2
+			for mark = 0, 11 do
+				local a = mark * math.pi / 6
+				-- Longer marks at twelve, three, six and nine.
+				local long = mark % 3 == 0
+				local reach = if long then 0.35 else 0.38
 				piece(
 					"ClockMark",
 					"Part",
-					Vector3.new(0.03, 0.05, 0.12),
-					CFrame.new(x, math.cos(a) * 0.36, guardZ + math.sin(a) * 0.36)
+					Vector3.new(0.03, if long then 0.05 else 0.03, if long then 0.13 else 0.07),
+					CFrame.new(x, math.cos(a) * reach, guardZ + math.sin(a) * reach)
 						* CFrame.Angles(a, 0, 0),
 					ink,
 					Enum.Material.SmoothPlastic
@@ -619,6 +641,153 @@ local function buildSword(stats: SwordStats): Tool
 			stats.bladeMaterial
 		)
 		half.Reflectance = stats.bladeReflectance
+	end
+
+	---------------------------------------------------------------- detail
+
+	-- A collar where the blade leaves the guard. (The clock face covers it on
+	-- the Time sword.)
+	if stats.guardStyle ~= "Clock" then
+		piece(
+			"Collar",
+			"Part",
+			Vector3.new(BLADE_THICKNESS + 0.08, stats.bladeWidth + 0.06, 0.22),
+			CFrame.new(0, 0, bladeStart - 0.09),
+			stats.guardColor,
+			Enum.Material.Metal
+		)
+	end
+
+	-- A thin line on both faces of the blade, `from` and `to` in the blade's
+	-- plane (across, along), standing just proud of the face.
+	local function faceLine(
+		name: string,
+		from: Vector2,
+		to: Vector2,
+		width: number,
+		color: Color3,
+		material: Enum.Material
+	): { BasePart }
+		local made = {}
+		local delta = to - from
+		local mid = (from + to) / 2
+		local angle = math.atan2(delta.Y, delta.X)
+		for _, face in { -1, 1 } do
+			table.insert(
+				made,
+				piece(
+					name,
+					"Part",
+					Vector3.new(0.012, delta.Magnitude + 0.02, width),
+					CFrame.new(face * (BLADE_THICKNESS / 2 + 0.006), mid.X, mid.Y)
+						* CFrame.Angles(angle, 0, 0),
+					color,
+					material
+				)
+			)
+		end
+		return made
+	end
+
+	-- How wide the blade is at a point along it, 0 at the guard, 1 where the
+	-- point begins.
+	local function widthAt(fraction: number): number
+		return stats.bladeWidth - (stats.bladeWidth - stats.tipWidth) * fraction
+	end
+
+	-- The sharpened bevel: a bright line just inside each edge, from the
+	-- guard all the way into the point.
+	if stats.edgeLine then
+		local material = stats.edgeLineMaterial or Enum.Material.SmoothPlastic
+		for _, side in { -1, 1 } do
+			local inset = 0.06
+			local base = Vector2.new(side * (stats.bladeWidth / 2 - inset), bladeStart - 0.22)
+			local shoulder = Vector2.new(side * (stats.tipWidth / 2 - inset), bladeEnd)
+			local t = 1 - (inset + 0.02) / (stats.tipWidth / 2)
+			local point = Vector2.new(side * 0.02, bladeEnd - stats.tipLength * t)
+			for _, line in faceLine("EdgeLine", base, shoulder, 0.04, stats.edgeLine, material) do
+				line.Reflectance = 0.25
+			end
+			faceLine("EdgeLine", shoulder, point, 0.04, stats.edgeLine, material)
+		end
+	end
+
+	-- Fire: molten veins zigzagging down both faces.
+	if stats.veins then
+		for _, side in { -1, 1 } do
+			local points: { Vector2 } = {}
+			local steps = 10
+			for index = 0, steps do
+				local fraction = 0.06 + index / steps * 0.88
+				local half = widthAt(fraction) / 2
+				local wobble = if index % 2 == 0 then 0.05 else -0.05
+				table.insert(
+					points,
+					Vector2.new(side * (half * 0.55 + wobble), bladeStart - length * fraction)
+				)
+			end
+			for index = 1, #points - 1 do
+				faceLine(
+					"Vein",
+					points[index],
+					points[index + 1],
+					0.035,
+					stats.veins,
+					Enum.Material.Neon
+				)
+			end
+		end
+	end
+
+	-- Galaxy: faint clouds of colour among the stars.
+	if stats.nebula then
+		local clouds = {
+			{
+				fraction = 0.18,
+				across = 0.15,
+				size = Vector2.new(0.34, 0.7),
+				color = Color3.fromRGB(255, 110, 200),
+			},
+			{
+				fraction = 0.4,
+				across = -0.12,
+				size = Vector2.new(0.3, 0.8),
+				color = Color3.fromRGB(90, 190, 255),
+			},
+			{
+				fraction = 0.62,
+				across = 0.1,
+				size = Vector2.new(0.28, 0.6),
+				color = Color3.fromRGB(170, 110, 255),
+			},
+			{
+				fraction = 0.82,
+				across = -0.06,
+				size = Vector2.new(0.22, 0.5),
+				color = Color3.fromRGB(255, 140, 220),
+			},
+		}
+		for index, cloud in clouds do
+			for _, face in { -1, 1 } do
+				local patch = piece(
+					"Nebula",
+					"Part",
+					Vector3.new(0.01, cloud.size.X, cloud.size.Y),
+					CFrame.new(
+						face * (BLADE_THICKNESS / 2 + 0.004),
+						cloud.across,
+						bladeStart - length * cloud.fraction
+					) * CFrame.Angles(math.rad(index * 23 - 30), 0, 0),
+					cloud.color,
+					Enum.Material.Neon
+				)
+				patch.Transparency = 0.55
+				-- Soft ovals, not boxes.
+				local oval = Instance.new("SpecialMesh")
+				oval.MeshType = Enum.MeshType.Sphere
+				oval.Parent = patch
+			end
+		end
 	end
 
 	---------------------------------------------------------------- effects
@@ -861,13 +1030,18 @@ local function buildSword(stats: SwordStats): Tool
 	trail.Name = "SwingTrail"
 	trail.Attachment0 = trailBase
 	trail.Attachment1 = trailTip
-	trail.Lifetime = 0.16
+	trail.Lifetime = 0.2
 	trail.MinLength = 0.05
 	trail.FaceCamera = false
-	trail.LightEmission = if stats.flames then 0.8 else 0.4
-	trail.Color = ColorSequence.new(stats.trailColor)
+	trail.LightEmission = if stats.flames then 0.8 else 0.5
+	trail.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.new(1, 1, 1):Lerp(stats.trailColor, 0.35)),
+		ColorSequenceKeypoint.new(0.35, stats.trailColor),
+		ColorSequenceKeypoint.new(1, stats.trailColor),
+	})
 	trail.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.15),
+		NumberSequenceKeypoint.new(0, 0.1),
+		NumberSequenceKeypoint.new(0.6, 0.6),
 		NumberSequenceKeypoint.new(1, 1),
 	})
 	trail.Enabled = false

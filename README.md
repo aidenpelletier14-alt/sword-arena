@@ -59,20 +59,23 @@ Solo works: there are no rounds and no minimum player count.
     jump onto each bridge from level, so any normal jump clears it); a
     spiked red pool covers the near half of each stone pad, so you have to
     land past it. The spikes are exactly as tall as the kill zone. Touch one
-    and you die; a sign at the start warns: RED BLOCKS KILL.
+    and you die; a sign on a post beside the doorway, out of the way, warns:
+    RED BLOCKS KILL.
   - **Falling kills you**: there is nothing under the course but cloud, and
     the tree and the clouds are scenery you fall through. Like any death,
     you lose the time you carry.
 - **SAFE ZONE / PVP ON** switches the instant you cross the plaza's edge.
-- **Time orbs** float over the snow now and then: every 15 seconds there is a
-  30% chance one appears, up to four at once. Four colours, cheapest first:
-  **white** (10 to 50), **green** (60 to 490), **purple** (500) and **black**
-  (600 to 1,500). The cheaper the colour, the more often it turns up, and the
-  amount floats above each orb. Walk into one to take it.
+- **Time orbs** float over the snow now and then, up to four at once. Every
+  15 seconds there is a roll: **white** (10 to 50) comes 18.5% of rolls,
+  **green** (60 to 490) 14.9%, **purple** (500) 9.5% and **black** (600 to
+  1,500) 2.1%. The amount floats above each orb. Walk into one to take it.
 - **Progress saves.** Carried time, banked time, kills, the swords you own and
   the one you were holding are all kept between visits.
-- **Time zones** appear on the snow: a thin ring with a circle of dashes
-  turning inside it, a soft tint, and a sign counting down. Rolls happen every
+- **Time zones** appear on the snow, each laid out like a clock dial: a thin
+  ring with a fine bezel outside it, hour ticks round the inside, a circle of
+  dashes turning, a hand sweeping round a hub in the middle, a soft tint, and
+  a sign counting down. The black hole adds a second orbit and a shimmering
+  field round its core; the rainbow's dial shimmers through the colours. Rolls happen every
   15 seconds:
   - **Gold — 2x.** 25% a roll, around the candy canes, up to two at once, a
     minute each. A second gold zone always appears across the map from the
@@ -100,12 +103,18 @@ Solo works: there are no rounds and no minimum player count.
   through the same server-side check. Purchases are saved. Swords are paid
   for with the time you carry, so withdraw from the bank first if you need to.
 - You get 3 seconds of spawn protection, dropped the moment you swing.
-- The **SETTINGS** tab, under SWORDS: field of view (up to 120), visual
-  effects on or off (snowfall, trails, sparkles and flames; swings always
-  show), outlines round other players' hitboxes, and an **auto clicker**. It
-  does what a double-click does -- a click, then a second click straight
-  after, one full heavy swing -- each time your sword is ready, and never
-  spams (never more than 3 clicks a second). Settings last for the visit.
+- The **SETTINGS** tab, under SWORDS, has three sections down a sidebar,
+  with sliders you can drag or step and animated switches, and a reset
+  button:
+  - **Gameplay**: the **auto clicker** (it does what a double-click does -- a
+    click, then a second click straight after, one full heavy swing -- each
+    time your sword is ready, and never spams), outlines round other
+    players' hitboxes, and sound effects volume.
+  - **Graphics**: field of view (up to 120), brightness, shadows, and visual
+    effects (snowfall, trails, sparkles and flames; swings always show).
+  - **Interface**: an FPS and ping counter, and the kill feed and name tags
+    on or off.
+  All of it changes only your own screen. Settings last for the visit.
 - **Phones and tablets** are supported. Tap to slash and double-tap for a
   heavy strike. On a touch screen the tabs are bigger and spaced out, the
   shop is wider, the kill feed moves to the top-left (out from under the
@@ -182,7 +191,7 @@ returns a table with `init` and/or `start`.
 | `client/Controllers/SwordController` | Mouse input, the swing animation and trail, hit sparks and camera kick |
 | `client/Controllers/HudController` | Time and bank balances, zone status, sword shop, kill feed |
 | `client/Controllers/BankController` | The BANK tab and its panel: both balances, an amount box, deposit and withdraw buttons |
-| `client/Controllers/SettingsController` | The SETTINGS tab: field of view, visual effects, hitbox outlines, the auto clicker |
+| `client/Controllers/SettingsController` | The SETTINGS tab: gameplay (auto clicker, hitboxes, volume), graphics (field of view, brightness, shadows, effects) and interface (FPS counter, kill feed, name tags) |
 | `client/Controllers/WorldController` | Spins the zone rings, bobs the orbs, switches visual effects, draws hitbox outlines |
 | `client/Controllers/AbilityController` | The owner's ability buttons on the left, their keys and cooldowns, and every ability's effect |
 | `client/Controllers/OwnerPanelController` | The OWNER tab and its six-tab panel, shown only to the owner |
@@ -305,11 +314,15 @@ anything, and needs no uploaded assets.
 - **The plaza** is an 80-stud square of muted two-tone stone ringed with deep
   red brick and a gold inlay line, behind a stone kerb with snow along it. In
   the middle, the spawn: a three-step marble dais with a gold compass star.
-  It is kept deliberately dim — mid-tone stone and marble, no neon and no
-  lights right round the spawn. Along the back, a wooden market stall with a
+  A red-and-gold mosaic ring is laid into the floor round it, and red
+  carpet runners lead from it to the sword stall and to the gate on the
+  parkour's side. It is kept deliberately dim — mid-tone stone and marble, no
+  neon and no lights right round the spawn. Along the back, a wooden market
+  stall, with a snowy planter and small pine in each corner beside it, a
   snowy A-frame roof and fairy lights over the sword pads. A candy-cane gate
   on each side reads SAFE ZONE. The decorated tree sits in one corner with its
-  presents, a snowman in the opposite one, the leaderboards on the west side
+  presents, which glow softly in their own colours and twinkle now and then,
+  a snowman in the opposite one, the leaderboards on the west side
   and benches on the east.
 - **Pines** are faceted cones: each tier is eight WedgeParts round the trunk,
   backs on the axis and fronts on the rim, so they rise to a peak. Tiers
@@ -326,6 +339,12 @@ anything, and needs no uploaded assets.
   numbers in `Config` and their guard style (`Crescent`, `Twisted`, `Cross`).
   The blade is a core plate with a WedgePart on each edge for the taper, a
   diamond ridge down the middle, and two mirrored WedgeParts for the point.
+  Each has a collar where the blade meets the guard, metal rings at both
+  ends of the grip and a gem in the pommel; most have a bright bevel line
+  just inside both edges, into the point. Fire has molten veins down its
+  faces, Void glowing purple edges, Galaxy soft clouds of colour among its
+  stars, and Time a mark for every hour on its clock. Swings leave a
+  two-tone trail, white-hot first.
   The `Handle` is an invisible core inside the grip. To use a real model,
   replace it all with a `MeshPart` named `Handle`.
 - **The swing** moves the sword itself by animating `Tool.Grip` — the
@@ -446,7 +465,7 @@ intended, not that they look right.
 
 - Renaming `SAVE.STORE_NAME` in Config starts everyone from zero. Don't
   change it once players have progress.
-- Settings (field of view, effects, hitboxes, auto clicker) are not saved;
+- Settings are not saved;
   they reset each visit.
 - Lune's own `CFrame.lookAt` points parts at the mirror image of their target.
   Roblox's is right, so the game is unaffected, but the smoke test swaps in a

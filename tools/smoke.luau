@@ -896,6 +896,58 @@ elseif runClient then
 		assert(world.hitboxCount() == 0, "outlines stayed after switching off")
 	end)
 
+	step("settings: three sections of sliders and switches, and every new one works", function()
+		for _, name in { "Gameplay", "Graphics", "Interface" } do
+			assert(settingsPanel:FindFirstChild(`Page_{name}`), `no {name} section`)
+			assert(settingsPanel:FindFirstChild(`PageTab_{name}`, true), `no {name} button in the sidebar`)
+		end
+		for _, name in { "AutoClick", "Hitboxes", "Volume", "Fov", "Brightness", "Shadows", "Effects", "Stats", "KillFeed", "Nametags" } do
+			local item = settingsPanel:FindFirstChild(name, true)
+			assert(item and (item:FindFirstChild("Toggle") or item:FindFirstChild("Track")), `no control for {name}`)
+		end
+		assert(settingsPanel:FindFirstChild("Reset"), "no reset button")
+		settings.selectPage("Interface")
+		assert(settingsPanel:FindFirstChild("Page_Interface").Visible and not settingsPanel:FindFirstChild("Page_Graphics").Visible, "sections do not switch")
+
+		local Lighting = game:GetService("Lighting")
+		settings.set("brightness", 9)
+		assert(settings.get("brightness") == 5, "brightness went past the top")
+		local okExposure, exposure = pcall(function() return Lighting.ExposureCompensation end)
+		assert(not okExposure or math.abs(exposure - 0.5) < 1e-6, `exposure {exposure}`)
+		settings.set("shadows", false)
+		local okShadows, shadows = pcall(function() return Lighting.GlobalShadows end)
+		assert(not okShadows or shadows == false, "shadows stayed on")
+
+		local noise = Instance.new("Sound")
+		noise.Volume = 0.8
+		noise.Parent = workspace
+		settings.set("volume", 50)
+		assert(math.abs(noise.Volume - 0.4) < 1e-6, `half volume gave {noise.Volume}`)
+		settings.set("volume", 100)
+		assert(math.abs(noise.Volume - 0.8) < 1e-6, "full volume did not come back")
+		noise:Destroy()
+
+		settings.set("stats", true)
+		assert(settingsGui:FindFirstChild("Stats").Visible, "no FPS counter")
+		settings.set("killFeed", false)
+		assert(not playerGui:FindFirstChild("SwordArenaHud"):FindFirstChild("KillFeed").Visible, "the kill feed still shows")
+		settings.set("nametags", false)
+		local someone = Instance.new("Model")
+		local head = Instance.new("Part"); head.Name = "Head"; head.Parent = someone
+		local tag = Instance.new("BillboardGui"); tag.Name = "Nametag"; tag.Parent = head
+		someone.Parent = workspace
+		workspace.DescendantAdded:Fire(someone)
+		assert(tag.Enabled == false, "a new name tag showed with name tags off")
+		someone:Destroy()
+
+		settings.reset()
+		for key, want in { brightness = 0, shadows = true, volume = 100, stats = false, killFeed = true, nametags = true, fov = 70, effects = true } do
+			assert(settings.get(key) == want, `{key} did not reset`)
+		end
+		assert(playerGui:FindFirstChild("SwordArenaHud"):FindFirstChild("KillFeed").Visible, "the kill feed did not come back")
+		assert(not settingsGui:FindFirstChild("Stats").Visible, "the FPS counter stayed")
+	end)
+
 	step("auto clicker: a click then a double-click, one full swing at a time, never spam", function()
 		local function state(safe)
 			local at = if safe then roblox.Vector3.new(0, 505, 0) else roblox.Vector3.new(0, 505, 120)
@@ -2221,6 +2273,11 @@ if not runClient and not runBoot and workspace:FindFirstChild("Arena") then
 		assert(blocks == #strips, `{blocks} kill blocks for {#strips} strips`)
 		local warning = arena:FindFirstChild("LavaSign", true)
 		assert(warning and string.find(warning:FindFirstChild("Sign", true):FindFirstChild("Text").Text, "KILL"), "no kill block warning at the start")
+		-- And out of the way: beside the doorway inside the dome, not over the path.
+		local door = arenaService.doorway()
+		local at = warning.CFrame.Position
+		assert(math.abs(at.X - door.X) - warning.Size.X / 2 > Config.PARKOUR.DOOR_WIDTH / 2 + 0.5, "the warning sign stands in the way")
+		assert(at.Z < door.Z - 1, "the warning sign is not inside the dome")
 		-- Red, spiked and shimmering.
 		for _, part in arena:FindFirstChild("Parkour"):GetChildren() do
 			if part.Name == "KillBlock" then
@@ -2359,7 +2416,16 @@ if not runClient and not runBoot and workspace:FindFirstChild("Arena") then
 		print(`  info  4000 orbs: white {white}, green {green}, purple {purple}, black {black}`)
 		assert(white > green and green > purple and purple > black and black > 0, "cheap orbs are not the commonest")
 		assert(#Config.ORBS.TIERS == 4, "there should be four orb colours")
-		assert(Config.ORBS.CHANCE == 0.3 and Config.ORBS.MAX_VALUE == 1500, "orb chance or cap wrong")
+		assert(Config.ORBS.MAX_VALUE == 1500, "orb cap wrong")
+		-- Each colour's chance in a roll: white, green and purple 5 points up
+		-- on 13.5%, 9.9% and 4.5%; black still 2.1%.
+		local total = 0
+		for _, tier in Config.ORBS.TIERS do total += tier.weight end
+		local want = { White = 0.185, Green = 0.149, Purple = 0.095, Black = 0.021 }
+		for _, tier in Config.ORBS.TIERS do
+			local chance = Config.ORBS.CHANCE * tier.weight / total
+			assert(math.abs(chance - want[tier.name]) < 1e-6, `{tier.name} orbs come {chance * 100}% of rolls`)
+		end
 	end)
 
 	step("orb colours go by value: 50 white, 60 green, 500 purple, 600 black", function()

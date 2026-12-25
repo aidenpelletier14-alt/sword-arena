@@ -557,6 +557,30 @@ local function buildDoorway(door: Vector3, parent: Instance)
 			parent
 		)
 	end
+	-- The warning stands on its own post beside the doorway, inside the dome:
+	-- read on the way in, never in front of anyone.
+	local postAt = Vector3.new(door.X + PARKOUR.DOOR_WIDTH / 2 + 4.6, door.Y, door.Z - 3.4)
+	deco(
+		"LavaSignPost",
+		Vector3.new(0.4, 3.2, 0.4),
+		CFrame.new(postAt + Vector3.new(0, 1.6, 0)),
+		WOOD,
+		Enum.Material.Wood,
+		parent
+	)
+	local warnAt = postAt + Vector3.new(0, 3.9, 0)
+	-- Turned a little toward players walking up to the doorway.
+	local facing = CFrame.lookAt(warnAt, warnAt - Vector3.new(0, 0, 1))
+		* CFrame.Angles(0, math.rad(-20), 0)
+	sign(
+		"LavaSign",
+		Vector2.new(4.6, 1.5),
+		facing,
+		"☠ RED BLOCKS KILL ☠",
+		Color3.fromRGB(255, 90, 80),
+		parent
+	)
+
 	local signAt = Vector3.new(door.X, door.Y + PARKOUR.DOOR_HEIGHT + 2, door.Z - 1.3)
 	sign(
 		"DoorSign",
@@ -787,8 +811,8 @@ end
 -- The pieces
 --------------------------------------------------------------------------------
 
--- A wooden landing just outside the doorway, level with the floor, with
--- lanterns and a warning about the lava facing the doorway.
+-- A wooden landing just outside the doorway, level with the floor, with a
+-- lantern at each outer corner.
 local function buildLanding(index: number, step: Step, parent: Instance)
 	local frame = frameOf(step)
 	solid(
@@ -818,16 +842,6 @@ local function buildLanding(index: number, step: Step, parent: Instance)
 		light.Brightness = 1.2
 		light.Parent = bulb
 	end
-	-- Hung between the lanterns over head height, its face toward the doorway.
-	local at = (frame * CFrame.new(0, 6, step.depth / 2 - 0.5)).Position
-	sign(
-		"LavaSign",
-		Vector2.new(6.4, 1.6),
-		CFrame.lookAt(at, at + frame.LookVector),
-		"☠ RED BLOCKS KILL ☠",
-		Color3.fromRGB(255, 120, 70),
-		parent
-	)
 end
 
 -- A wrapped present: a box under a lid, ribbon round it both ways, a bow on top.
@@ -1235,6 +1249,7 @@ local function buildTop(index: number, step: Step, parent: Instance)
 	-- The zone: a gold ring with cyan dashes circling inside it.
 	local zoneRadius = PARKOUR.ZONE_RADIUS
 	ring("ZoneRing", floor, zoneRadius, 36, GOLD, parent)
+	ZoneService.dial(floor, zoneRadius, GOLD, parent)
 	local spinner = Instance.new("Model")
 	spinner.Name = "Spinner"
 	spinner:SetAttribute("SpinCenter", floor)
@@ -1244,7 +1259,7 @@ local function buildTop(index: number, step: Step, parent: Instance)
 	for dash = 0, dashes - 1 do
 		local a = dash / dashes * math.pi * 2
 		local half = (math.pi / dashes) * 0.5
-		local inner = zoneRadius - 1.1
+		local inner = zoneRadius - 1.45
 		local p0 = floor + Vector3.new(math.cos(a - half) * inner, 0, math.sin(a - half) * inner)
 		local p1 = floor + Vector3.new(math.cos(a + half) * inner, 0, math.sin(a + half) * inner)
 		deco(

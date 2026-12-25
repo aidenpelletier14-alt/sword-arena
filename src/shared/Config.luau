@@ -86,8 +86,18 @@ export type SwordStats = {
 	stars: boolean?,
 	-- Time sword: tick marks across the blade, like a clock's.
 	ticks: boolean?,
-	-- Owner sword: a gem in the guard, golden sparkles, and the OWNER tag.
+	-- A bright bevel line just inside both edges, on both faces.
+	edgeLine: Color3?,
+	edgeLineMaterial: Enum.Material?,
+	-- A small gem at the very end of the pommel.
+	pommelGem: Color3?,
+	-- Fire sword: glowing molten veins down both faces.
+	veins: Color3?,
+	-- Galaxy sword: faint clouds of colour among the stars.
+	nebula: boolean?,
+	-- A gem in the middle of the guard (not on the clock guard).
 	gemColor: Color3?,
+	-- Owner sword: golden sparkles and the OWNER tag.
 	sparkles: Color3?,
 	ownerTag: boolean?,
 }
@@ -184,6 +194,9 @@ return table.freeze({
 			pommelColor = Color3.fromRGB(245, 190, 42),
 			glowColor = nil,
 			trailColor = Color3.fromRGB(236, 242, 255),
+			edgeLine = Color3.fromRGB(248, 250, 255),
+			pommelGem = Color3.fromRGB(70, 140, 255),
+			gemColor = Color3.fromRGB(70, 140, 255),
 		}),
 		-- Crimson all over, with a guard that twists one way up and one way
 		-- down.
@@ -217,6 +230,10 @@ return table.freeze({
 			pommelColor = Color3.fromRGB(196, 30, 38),
 			glowColor = nil,
 			trailColor = Color3.fromRGB(255, 120, 40),
+			edgeLine = Color3.fromRGB(255, 150, 60),
+			veins = Color3.fromRGB(255, 120, 30),
+			pommelGem = Color3.fromRGB(255, 130, 40),
+			gemColor = Color3.fromRGB(255, 110, 30),
 			flames = true,
 		}),
 		-- Black, broad and long, with pale cracks across the blade and a plain
@@ -250,6 +267,10 @@ return table.freeze({
 			pommelColor = Color3.fromRGB(30, 30, 36),
 			glowColor = nil,
 			trailColor = Color3.fromRGB(150, 90, 255),
+			edgeLine = Color3.fromRGB(170, 90, 255),
+			edgeLineMaterial = Enum.Material.Neon,
+			pommelGem = Color3.fromRGB(150, 70, 255),
+			gemColor = Color3.fromRGB(150, 70, 255),
 			cracks = true,
 			crackColor = Color3.fromRGB(240, 242, 248),
 		}),
@@ -286,6 +307,10 @@ return table.freeze({
 			pommelColor = Color3.fromRGB(176, 170, 220),
 			glowColor = nil,
 			trailColor = Color3.fromRGB(150, 120, 255),
+			edgeLine = Color3.fromRGB(205, 180, 255),
+			edgeLineMaterial = Enum.Material.Neon,
+			nebula = true,
+			pommelGem = Color3.fromRGB(110, 230, 255),
 			stars = true,
 			gemColor = Color3.fromRGB(110, 230, 255),
 		}),
@@ -320,6 +345,7 @@ return table.freeze({
 			pommelColor = Color3.fromRGB(196, 150, 64),
 			glowColor = nil,
 			trailColor = Color3.fromRGB(255, 220, 130),
+			pommelGem = Color3.fromRGB(255, 196, 90),
 			ticks = true,
 		}),
 		-- Only Nickibadbae23 holds this one: a pearl blade with glowing gold
@@ -356,6 +382,7 @@ return table.freeze({
 			pommelColor = Color3.fromRGB(232, 186, 70),
 			glowColor = nil,
 			trailColor = Color3.fromRGB(255, 214, 110),
+			pommelGem = Color3.fromRGB(230, 30, 50),
 			gemColor = Color3.fromRGB(230, 30, 50),
 			sparkles = Color3.fromRGB(255, 220, 120),
 			ownerTag = true,
@@ -503,10 +530,13 @@ return table.freeze({
 	-- Time orbs: floating on the snow now and then. Walk into one to take the
 	-- time inside it. Four colours, cheapest first: white (50 at most), green,
 	-- purple (always 500) and black. The cheaper the colour, the more often it
-	-- turns up.
+	-- turns up. Every ROLL_INTERVAL seconds there is a CHANCE of an orb, and
+	-- the weights are each colour's share of it in percent of a roll: white
+	-- 18.5%, green 14.9%, purple 9.5% and black 2.1% (each was 5 points less
+	-- but black, which stays where it was).
 	ORBS = table.freeze({
 		ROLL_INTERVAL = 15,
-		CHANCE = 0.3,
+		CHANCE = 0.45,
 		MAX_ACTIVE = 4,
 		LIFETIME = 90,
 		MAX_VALUE = 1500,
@@ -519,28 +549,28 @@ return table.freeze({
 				name = "White",
 				from = 10,
 				to = 50,
-				weight = 45,
+				weight = 18.5,
 				color = Color3.fromRGB(236, 242, 255),
 			}),
 			table.freeze({
 				name = "Green",
 				from = 60,
 				to = 490,
-				weight = 33,
+				weight = 14.9,
 				color = Color3.fromRGB(96, 222, 120),
 			}),
 			table.freeze({
 				name = "Purple",
 				from = 500,
 				to = 500,
-				weight = 15,
+				weight = 9.5,
 				color = Color3.fromRGB(176, 96, 255),
 			}),
 			table.freeze({
 				name = "Black",
 				from = 600,
 				to = 1500,
-				weight = 7,
+				weight = 2.1,
 				color = Color3.fromRGB(22, 22, 26),
 			}),
 		}) :: { OrbTier },

@@ -538,6 +538,13 @@ local function buildShopToggle(gui: ScreenGui)
 	HudController.registerTab(button)
 end
 
+-- Settings can hide the kill feed.
+function HudController.setKillFeedShown(shown: boolean)
+	if feedFrame then
+		feedFrame.Visible = shown
+	end
+end
+
 function HudController.setShopOpen(open: boolean)
 	if not open and not shopOpen then
 		return

@@ -42,6 +42,8 @@ local shimmers: { Shimmer } = {}
 local turningGradients: { UIGradient } = {}
 -- Lava on the parkour, with where each one is in its throb.
 local lavaPulses: { { part: BasePart, phase: number } } = {}
+-- Soft lights that breathe slowly: the presents at spawn.
+local breathers: { { light: PointLight, base: number, phase: number } } = {}
 local LAVA_DEEP = Color3.fromRGB(150, 0, 0)
 local LAVA_HOT = Color3.fromRGB(255, 40, 34)
 local hitboxFolder: Folder
@@ -77,6 +79,15 @@ end
 --------------------------------------------------------------------------------
 
 local function track(instance: Instance)
+	if instance:IsA("PointLight") then
+		local base = instance:GetAttribute("GlowPulse")
+		if typeof(base) == "number" then
+			table.insert(
+				breathers,
+				{ light = instance, base = base, phase = math.random() * math.pi * 2 }
+			)
+		end
+	end
 	if instance:IsA("BasePart") then
 		local hue = instance:GetAttribute("RainbowHue")
 		if typeof(hue) == "number" then
@@ -128,6 +139,16 @@ end
 
 -- Moves everything for this frame. Exposed for the smoke test.
 function WorldController.step(now: number)
+	for index = #breathers, 1, -1 do
+		local breather = breathers[index]
+		if breather.light.Parent == nil then
+			table.remove(breathers, index)
+		else
+			breather.light.Brightness = breather.base
+				* (0.7 + 0.3 * math.sin(now * 1.4 + breather.phase))
+		end
+	end
+
 	-- Kill blocks throb between dark red and bright red, and their glow with them.
 	for index = #lavaPulses, 1, -1 do
 		local pulse = lavaPulses[index]

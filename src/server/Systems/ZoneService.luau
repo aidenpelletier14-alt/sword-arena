@@ -178,7 +178,8 @@ local function ringOf(
 	color: (number) -> Color3,
 	parent: Instance,
 	shimmer: boolean?
-)
+): { Part }
+	local made: { Part } = {}
 	for step = 0, count - 1 do
 		local around = step / count
 		local a = around * math.pi * 2
@@ -195,7 +196,9 @@ local function ringOf(
 		if shimmer then
 			bar:SetAttribute("RainbowHue", around)
 		end
+		table.insert(made, bar)
 	end
+	return made
 end
 
 -- A model of parts that each client spins slowly about the vertical through
@@ -208,6 +211,102 @@ local function spinner(center: Vector3, speed: number, parent: Instance): Model
 	spin:SetAttribute("SpinSpeed", speed)
 	spin.Parent = parent
 	return spin
+end
+
+-- Dial dressing for a ring, since these are time zones: a thin bezel just
+-- outside the ring, hour ticks just inside it (longer at the quarters), and a
+-- clock hand sweeping slowly round a hub in the middle. Matte, not neon, so
+-- it reads as crisp detail rather than more glow. `shimmer` runs it through
+-- the rainbow with the rest of a rainbow ring.
+function ZoneService.dial(
+	floor: Vector3,
+	radius: number,
+	color: Color3,
+	parent: Instance,
+	shimmer: boolean?
+)
+	local flat = CFrame.new(floor)
+	local function matte(bars: { Part }, transparency: number)
+		for _, bar in bars do
+			bar.Material = Enum.Material.SmoothPlastic
+			bar.Transparency = transparency
+		end
+	end
+	local function solid(): Color3
+		return color
+	end
+	local pale = color:Lerp(Color3.new(1, 1, 1), 0.45)
+
+	matte(
+		ringOf(
+			"Bezel",
+			flat,
+			radius + 0.45,
+			0.14,
+			math.max(28, math.floor(radius * 3)),
+			1,
+			solid,
+			parent,
+			shimmer
+		),
+		0.15
+	)
+
+	local ticks = 24
+	for tick = 0, ticks - 1 do
+		local around = tick / ticks
+		local a = around * math.pi * 2
+		local long = tick % 6 == 0
+		local length = if long then 0.7 else 0.42
+		local from = radius - 0.32
+		local direction = Vector3.new(math.cos(a), 0, math.sin(a))
+		local mid = floor + direction * (from - length / 2) + Vector3.new(0, 0.01, 0)
+		local mark = part(
+			"Tick",
+			Vector3.new(if long then 0.2 else 0.12, 0.12, length),
+			CFrame.lookAt(mid, mid + direction),
+			if long then pale else color,
+			parent
+		)
+		mark.Material = Enum.Material.SmoothPlastic
+		if shimmer then
+			mark:SetAttribute("RainbowHue", around)
+		end
+	end
+
+	-- The hub, and the hand turning once every twelve seconds.
+	local hub = part(
+		"Hub",
+		Vector3.new(0.16, 1, 1),
+		CFrame.new(floor + Vector3.new(0, 0.03, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+		pale,
+		parent
+	)
+	hub.Shape = Enum.PartType.Cylinder
+	hub.Material = Enum.Material.SmoothPlastic
+	local sweep = spinner(floor, math.pi * 2 / 12, parent)
+	local reach = radius * 0.55
+	local hand = part(
+		"Hand",
+		Vector3.new(0.22, 0.1, reach),
+		CFrame.new(floor + Vector3.new(0, 0.02, -reach / 2 + 0.2)),
+		pale,
+		sweep
+	)
+	hand.Material = Enum.Material.SmoothPlastic
+	local tail = part(
+		"Hand",
+		Vector3.new(0.22, 0.1, 0.9),
+		CFrame.new(floor + Vector3.new(0, 0.02, 0.45)),
+		pale,
+		sweep
+	)
+	tail.Material = Enum.Material.SmoothPlastic
+	if shimmer then
+		for _, bit in { hub, hand, tail } do
+			bit:SetAttribute("RainbowHue", 0)
+		end
+	end
 end
 
 local function buildZone(kind: ZoneKind, center: Vector3): (Model, TextLabel)
@@ -305,6 +404,21 @@ local function buildZone(kind: ZoneKind, center: Vector3): (Model, TextLabel)
 			solid(Color3.fromRGB(255, 120, 230)),
 			spinner(heart, 2.5, model)
 		)
+		ringOf(
+			"Disc",
+			CFrame.new(heart) * CFrame.Angles(math.rad(-28), 0, math.rad(-16)),
+			4.6,
+			0.25,
+			32,
+			0.7,
+			solid(Color3.fromRGB(170, 110, 255)),
+			spinner(heart, -1.7, model)
+		)
+		local field =
+			part("Field", Vector3.new(7.2, 7.2, 7.2), CFrame.new(heart), kind.color, model)
+		field.Shape = Enum.PartType.Ball
+		field.Material = Enum.Material.ForceField
+		ZoneService.dial(floor, radius, kind.color, model)
 
 		sparkleColor = ColorSequence.new(Color3.fromRGB(150, 70, 255), Color3.fromRGB(30, 10, 60))
 		sparkleGlow = 0.3
@@ -327,6 +441,7 @@ local function buildZone(kind: ZoneKind, center: Vector3): (Model, TextLabel)
 			true
 		)
 		ringOf("Dash", flat, radius - 1.8, 0.6, 18, 0.55, rainbow, spinner(floor, 0.9, model), true)
+		ZoneService.dial(floor, radius, rainbow(0), model, true)
 		ringOf(
 			"Dash",
 			flat,
@@ -398,6 +513,12 @@ local function buildZone(kind: ZoneKind, center: Vector3): (Model, TextLabel)
 			0.55,
 			solid(kind.color),
 			spinner(floor, 0.5, model)
+		)
+		ZoneService.dial(
+			floor,
+			radius,
+			if dark then Color3.fromRGB(200, 200, 212) else kind.color,
+			model
 		)
 	end
 
