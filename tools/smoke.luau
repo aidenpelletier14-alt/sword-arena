@@ -2029,19 +2029,29 @@ if not runClient and not runBoot and workspace:FindFirstChild("Arena") then
 
 	-- Parkour ------------------------------------------------------------------
 	local parkour = systems.ParkourService
-	step("parkour: through a door at the far end of the dome, every jump possible, and hard", function()
+	step("parkour: through a door at the far end, out in open air, every jump possible", function()
 		assert(arena:FindFirstChild("Parkour"), "no parkour course")
 		local steps = parkour.steps()
-		assert(#steps >= 14 and #steps <= 24, `{#steps} steps`)
+		assert(#steps >= 20 and #steps <= 30, `{#steps} steps`)
 		local door = arenaService.doorway()
 		local R = Config.ARENA.RADIUS
+		local P = Config.PARKOUR
 		-- Across the dome from the sword stall (which is at -Z), past the wall.
 		assert(door.Z > R - 1 and math.abs(door.X) < 1, "the doorway is not at the far end from the swords")
-		local yardHalf = Config.PARKOUR.YARD_WIDTH / 2
 		for index, st in steps do
-			assert(st.z - st.depth / 2 > R + 2, `step {index} is not out in the yard`)
-			assert(math.abs(st.x - door.X) + st.width / 2 < yardHalf - 1, `step {index} sticks into the yard wall`)
-			assert(st.z + st.depth / 2 < R + Config.PARKOUR.YARD_LENGTH - 1, `step {index} sticks into the back wall`)
+			assert(st.z - st.depth / 2 >= R - 0.01, `step {index} is not out past the wall`)
+			assert(math.abs(st.x - door.X) + st.width / 2 < P.AREA_HALF_WIDTH - 1, `step {index} is outside the parkour's air`)
+			assert(st.z + st.depth / 2 < R + P.AREA_LENGTH - 1, `step {index} is too far out`)
+			assert(st.height < P.AREA_HEIGHT - 10, `step {index} is too high`)
+		end
+		-- No yard any more: nothing to catch a fall.
+		for _, name in { "YardFloor", "YardWall", "Barrier" } do
+			assert(not arena:FindFirstChild(name, true), `{name} is still there`)
+		end
+		local kinds = {}
+		for _, st in steps do kinds[st.kind] = (kinds[st.kind] or 0) + 1 end
+		for _, kind in { "Present", "Beam", "Disc", "Ice", "Slab" } do
+			assert((kinds[kind] or 0) >= 3, `only {kinds[kind] or 0} {kind} steps: not much variety`)
 		end
 
 		-- A default Roblox character: 7.2 studs of jump, 16 studs a second.
@@ -2060,39 +2070,111 @@ if not runClient and not runBoot and workspace:FindFirstChild("Arena") then
 			assert(gap <= reach - 1.5, `jump {index} is {gap} studs: too far (a jump covers {reach})`)
 			if gap >= 3 then real += 1 end
 		end
-		assert(real >= 14, `only {real} real jumps: not hard enough`)
-		local small = 0
-		for _, st in steps do
-			if st.kind ~= "Top" and math.min(st.width, st.depth) <= 2.4 then small += 1 end
-		end
-		assert(small >= 12, `only {small} small landing spots`)
+		assert(real >= 18, `only {real} real jumps: not hard enough`)
 
-		-- No step hangs low over another, where you would hit your head.
+		-- They all fit: nothing hangs over another step close enough to hit
+		-- your head on (a character is 5 tall and jumps 7.2), counting a
+		-- little room round each edge.
 		for i, a in steps do
 			for j, b in steps do
-				if i < j and math.abs(a.x - b.x) < (a.width + b.width) / 2 and math.abs(a.z - b.z) < (a.depth + b.depth) / 2 then
-					assert(math.abs(a.height - b.height) >= 9, `steps {i} and {j} stack too close`)
+				if j > i + 1
+					and math.abs(a.x - b.x) < (a.width + b.width) / 2 + 1.5
+					and math.abs(a.z - b.z) < (a.depth + b.depth) / 2 + 1.5
+				then
+					assert(math.abs(a.height - b.height) >= 14, `steps {i} and {j} stack too close`)
 				end
 			end
 		end
-		print(`  info  parkour: {#steps} steps, {real} real jumps, top {steps[#steps].height} studs up`)
+
+		-- The top is a medium platform, with room to stand in the zone.
+		local top = steps[#steps]
+		assert(top.kind == "Top" and top.width >= 14 and top.depth >= 14, "the top is not a medium platform")
+		assert(P.ZONE_RADIUS * 2 < math.min(top.width, top.depth) - 2, "the zone does not fit on the top")
+		print(`  info  parkour: {#steps} steps, {real} real jumps, top {top.height} studs up`)
 	end)
 
-	step("parkour: 20X on the top platform only, not on the snow below it", function()
+	step("parkour: lava strips sit between stone, never on a landing spot", function()
+		local steps = parkour.steps()
+		local strips = parkour.lava()
+		assert(#strips >= 3, `{#strips} lava strips`)
+		for k, l in strips do
+			for i, st in steps do
+				local overlapX = math.abs(st.x - l.x) < (st.width + l.width) / 2 - 0.01
+				local overlapZ = math.abs(st.z - l.z) < (st.depth + l.depth) / 2 - 0.01
+				assert(not (overlapX and overlapZ), `lava {k} sits on step {i}`)
+			end
+			-- Stone on both sides of it, at its height: something to jump from
+			-- and something to land on.
+			local sides = 0
+			for _, st in steps do
+				if st.kind == "Slab" and math.abs(st.height - l.height) < 0.01 then
+					local touchX = math.abs(math.abs(st.x - l.x) - (st.width + l.width) / 2) < 0.01 and math.abs(st.z - l.z) < 0.01
+					local touchZ = math.abs(math.abs(st.z - l.z) - (st.depth + l.depth) / 2) < 0.01 and math.abs(st.x - l.x) < 0.01
+					if touchX or touchZ then sides += 1 end
+				end
+			end
+			assert(sides == 2, `lava {k} has stone on {sides} sides`)
+		end
+		local blocks = 0
+		for _, part in arena:FindFirstChild("Parkour"):GetChildren() do
+			if part.Name == "KillBlock" then
+				blocks += 1
+				assert(part.CanCollide and part.CanTouch, "a kill block cannot be touched")
+			end
+		end
+		assert(blocks == #strips, `{blocks} kill blocks for {#strips} strips`)
+	end)
+
+	step("parkour: lava kills, falling off kills, the stone does not", function()
+		local door = arenaService.doorway()
+		local strip = parkour.lava()[1]
+		local victim, _, victimRoot, victimHumanoid = makePlayer("Faller", 44556)
+		players.PlayerAdded:Fire(victim)
+
+		-- Standing on the stone beside the lava: fine.
+		local slab
+		for _, st in parkour.steps() do
+			if st.kind == "Slab" and math.abs(st.height - strip.height) < 0.01 then slab = st break end
+		end
+		place(victimRoot, V3.new(slab.x, door.Y + slab.height + 3, slab.z))
+		parkour.checkLava()
+		arenaService.checkFalls()
+		assert(victimHumanoid.Health > 0, "died standing on stone")
+
+		-- In the lava: dead.
+		place(victimRoot, V3.new(strip.x, door.Y + strip.height + 3.1, strip.z))
+		parkour.checkLava()
+		assert(victimHumanoid.Health == 0, "stood in lava and lived")
+
+		-- Fallen off the course, well below the floor: dead.
+		victimHumanoid.Health = 100
+		place(victimRoot, V3.new(door.X, door.Y - Config.PARKOUR.FALL_DEPTH - 2, door.Z + 40))
+		arenaService.checkFalls()
+		assert(victimHumanoid.Health == 0, "fell off the world and lived")
+
+		-- On the plaza: nothing happens.
+		victimHumanoid.Health = 100
+		place(victimRoot, arenaService.spawnCFrame().Position)
+		arenaService.checkFalls()
+		parkour.checkLava()
+		assert(victimHumanoid.Health == 100, "died on the plaza")
+	end)
+
+	step("parkour: 20X on the top platform only, not in the air below it", function()
 		local top = parkour.zoneCenter()
 		assert(top, "no zone on top of the parkour")
 		local climber, _, climberRoot = makePlayer("Climber", 11223)
 		players.PlayerAdded:Fire(climber)
-		place(climberRoot, top + V3.new(0, 3, 0))
+		place(climberRoot, top + V3.new(Config.PARKOUR.ZONE_RADIUS - 1, 3, 0))
 		assert(not arenaService.isSafe(climberRoot.Position), "the top counts as the safe zone")
 		assert(arenaService.isInArena(climberRoot.Position), "the top is outside the arena")
 		assert(time.multiplierFor(climber) == Config.PARKOUR.MULTIPLIER, `top pays {time.multiplierFor(climber)}x`)
 		place(climberRoot, V3.new(top.X, floorY + 3, top.Z))
-		assert(time.multiplierFor(climber) < Config.PARKOUR.MULTIPLIER, "the snow under the platform pays 20x")
+		assert(time.multiplierFor(climber) < Config.PARKOUR.MULTIPLIER, "the air under the platform pays 20x")
 		place(climberRoot, arenaService.spawnCFrame().Position)
 	end)
 
-	step("parkour: the doorway is open to walk through, and nobody gets out of the yard", function()
+	step("parkour: the doorway is open, and no tree stands in front of it", function()
 		local door = arenaService.doorway()
 		local P = Config.PARKOUR
 		-- Nothing solid anywhere in the doorway, from the floor to head height:
@@ -2116,21 +2198,21 @@ if not runClient and not runBoot and workspace:FindFirstChild("Arena") then
 			end
 		end
 		assert(arena:FindFirstChild("DoorLintel10", true) and arena:FindFirstChild("DoorLintel11", true), "no lintel over the doorway")
-		-- In the yard counts as in the arena; just past its walls does not.
-		local mid = door + roblox.Vector3.new(0, 3, P.YARD_LENGTH / 2)
-		assert(arenaService.isInArena(mid), "the yard does not count as part of the arena")
-		assert(not arenaService.isInArena(mid + roblox.Vector3.new(P.YARD_WIDTH / 2 + 6, 0, 0)), "outside the yard counts as the arena")
-		-- Barriers stand above the yard's walls, up high.
-		local barriers, tallest = 0, 0
-		for _, part in arena:FindFirstChild("Parkour"):GetChildren() do
-			if part.Name == "Barrier" then
-				barriers += 1
-				assert(part.Transparency == 1 and part.CanCollide, "a barrier is visible or not solid")
-				tallest = math.max(tallest, part.CFrame.Position.Y + part.Size.Y / 2)
+		local trunks = 0
+		for _, part in arena:GetDescendants() do
+			if part.Name == "PineTrunk" then
+				local p = part.CFrame.Position
+				local flat = math.sqrt((p.X - door.X) ^ 2 + (p.Z - door.Z) ^ 2)
+				assert(flat >= P.TREE_CLEARANCE - 1, `a tree stands {flat} studs from the doorway`)
+				trunks += 1
 			end
 		end
-		assert(barriers >= 4, `{barriers} barriers`)
-		assert(tallest >= door.Y + P.BARRIER_HEIGHT - 1, "the barriers are not tall enough")
+		assert(trunks >= 8, `only {trunks} trees left`)
+		-- The air the course is in counts as the arena; far off to the side
+		-- does not.
+		local mid = door + roblox.Vector3.new(0, 20, 50)
+		assert(arenaService.isInArena(mid), "the parkour's air does not count as the arena")
+		assert(not arenaService.isInArena(mid + roblox.Vector3.new(P.AREA_HALF_WIDTH + 10, 0, 0)), "far outside counts as the arena")
 	end)
 
 	-- Orbs ---------------------------------------------------------------------

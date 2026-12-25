@@ -38,13 +38,16 @@ Solo works: there are no rounds and no minimum player count.
   withdraw it. One rule: no deposits for 10 seconds after you are hit, so a
   fight you are losing can't be escaped by banking.
 - **The parkour world** is through a doorway in the ice wall at the far end
-  of the dome, straight across from the sword stall, behind a tree. Walk
-  through into a walled yard and climb 18 floating presents and narrow
-  candy-cane beams to an ice platform 42 studs up. On top is a **20x time
-  zone that never ends**; it pays only up there. The landing spots are small
-  and the gaps wide, but every jump is within a normal Roblox jump. Fall off
-  and you land in the yard's snow; invisible walls above the yard's ice walls
-  keep everyone in.
+  of the dome, straight across from the sword stall (no tree in the way).
+  Step out onto a wooden landing in the open sky and climb 25 pieces --
+  wrapped presents, narrow candy-cane beams, peppermint discs, blocks of ice
+  and dark stone slabs -- to a medium platform 48 studs up. On top is a
+  **20x time zone that never ends**; it pays only up there. Strips of
+  glowing **lava** cross three of the stone stretches: touch it and you die,
+  so jump it. There is nothing underneath, so **falling off kills you** too
+  (and, like any death, you lose the time you carry). Every jump is within a
+  normal Roblox jump, and no piece hangs low enough over another to bump
+  your head.
 - **SAFE ZONE / PVP ON** switches the instant you cross the plaza's edge.
 - **Time orbs** float over the snow now and then: every 15 seconds there is a
   30% chance one appears, up to four at once. Four colours, cheapest first:
@@ -153,7 +156,7 @@ returns a table with `init` and/or `start`.
 | `server/Systems/TimeService` | Owns both balances, carried and banked: earning, spending, moving to and from the bank, handing a victim's time to their killer, and what a second is worth where you stand |
 | `server/Systems/BankService` | Deposits and withdrawals from the BANK tab, refusing deposits straight after a hit |
 | `server/Systems/OrbService` | Spawns time orbs on the snow and pays out the one you walk into |
-| `server/Systems/ParkourService` | Builds the parkour yard through the far wall, its course and the 20x zone on top |
+| `server/Systems/ParkourService` | Builds the parkour past the far wall, its lava and the 20x zone on top |
 | `server/Systems/AbilityService` | The Owner Sword's six abilities: checks the owner, the sword and cooldowns, then does the damage, pulling, freezing and teleporting |
 | `server/Systems/DataService` | Saving and loading: retries, one server at a time per save, autosave every minute, on leaving and at shutdown |
 | `server/Systems/ZoneService` | Spawns, counts down and clears the 2x and 3x time zones |

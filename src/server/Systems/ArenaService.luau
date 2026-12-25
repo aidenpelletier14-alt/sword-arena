@@ -602,11 +602,16 @@ local function buildCandyCane(base: Vector3, facing: number, folder: Instance)
 end
 
 local function buildDecorations(folder: Folder)
-	-- A ring of pines just inside the wall, out of the fighting lanes.
+	-- A ring of pines just inside the wall, out of the fighting lanes -- but
+	-- none in front of the parkour's doorway.
 	local count = 12
+	local door = ArenaService.doorway()
 	for index = 1, count do
 		local spot = around(ARENA.RADIUS * 0.86, index, count)
-		buildPine(spot, 1.15 + (index % 3) * 0.2, false, folder)
+		local flat = Vector3.new(spot.X - door.X, 0, spot.Z - door.Z)
+		if flat.Magnitude >= PARKOUR.TREE_CLEARANCE then
+			buildPine(spot, 1.15 + (index % 3) * 0.2, false, folder)
+		end
 	end
 
 	-- Candy canes in a looser ring, between the pines and the plaza, each with
@@ -1411,19 +1416,20 @@ function ArenaService.isSafe(position: Vector3): boolean
 end
 
 -- True anywhere inside the dome.
--- The parkour yard, through the doorway at the far end: a box beyond the wall.
-local function inYard(position: Vector3): boolean
+-- The open air the parkour sits in, past the doorway at the far end. It counts
+-- as part of the arena, so time keeps ticking out there.
+local function inParkour(position: Vector3): boolean
 	local x = position.X - CENTER.X
 	local z = position.Z - CENTER.Z
-	return math.abs(x) <= PARKOUR.YARD_WIDTH / 2 + 1
+	return math.abs(x) <= PARKOUR.AREA_HALF_WIDTH
 		and z >= ARENA.RADIUS - 3
-		and z <= ARENA.RADIUS + PARKOUR.YARD_LENGTH + 1
-		and position.Y >= FLOOR_TOP - 10
-		and position.Y <= FLOOR_TOP + PARKOUR.BARRIER_HEIGHT
+		and z <= ARENA.RADIUS + PARKOUR.AREA_LENGTH
+		and position.Y >= FLOOR_TOP - PARKOUR.FALL_DEPTH
+		and position.Y <= FLOOR_TOP + PARKOUR.AREA_HEIGHT
 end
 
 function ArenaService.isInArena(position: Vector3): boolean
-	if inYard(position) then
+	if inParkour(position) then
 		return true
 	end
 	if math.abs(position.Y - CENTER.Y) > ARENA.RADIUS then
@@ -1567,7 +1573,33 @@ local function placeInArena(character: Model)
 	end
 end
 
+-- Anyone who falls off the world -- off the parkour, say, with nothing
+-- underneath -- dies once they are well below the dome's floor, rather than
+-- falling for ages first.
+function ArenaService.checkFalls()
+	local lowest = FLOOR_TOP - PARKOUR.FALL_DEPTH
+	for _, player in Players:GetPlayers() do
+		local rig = Character.rig(player.Character)
+		if rig and rig.humanoid.Health > 0 and rig.root.Position.Y < lowest then
+			rig.humanoid.Health = 0
+		end
+	end
+end
+
 function ArenaService.start()
+	task.spawn(function()
+		while true do
+			task.wait(0.25)
+			local ok, err = pcall(function(): string?
+				ArenaService.checkFalls()
+				return nil
+			end)
+			if not ok then
+				warn(`[SwordArena] fall check failed: {err}`)
+			end
+		end
+	end)
+
 	local function track(player: Player)
 		-- Guarded because the pad does not exist when a custom arena is in
 		-- use; the position backstop covers that case.
