@@ -29,9 +29,9 @@ Solo works: there are no rounds and no minimum player count.
   and over your head. You earn 1 for every second you spend alive out on the
   snow.
 - **When you die, you lose all the time you are carrying.** Whoever killed you
-  takes it; if nobody did (a reset, say), it is simply gone. Leaving the game
-  within a few seconds of being hit counts as a kill too: the player who hit
-  you gets it. The kill feed shows how much changed hands.
+  takes it; if nobody did (a reset, say), it is simply gone. The kill feed
+  shows how much changed hands. **Leaving the game keeps it**: your carried
+  and banked time are saved and waiting when you come back.
 - **The bank** opens from the **BANK** tab on the right edge, wherever you
   are: deposit some or all of your time to keep it safe, withdraw it to spend
   it. Banked time can't be taken, but it can't be spent either until you
@@ -91,7 +91,7 @@ little further, without a longer blade.
 | Void | 1.5k | standard | Black, broad and long, pale cracks across the blade, plain cross guard |
 | Galaxy | 3k | +1 stud | Deep indigo with tiny stars on both faces, a violet glowing ridge, a silver crescent guard with a cyan gem |
 | Time | 5.5k | +1.5 studs | Polished brass with clock ticks down the blade, a clock face for a guard, gears on the quillons |
-| Owner | owner only | standard | Pearl blade with glowing gold edges, golden wings, a ruby at the heart, and the OWNER tag floating over it |
+| Owner | owner only | standard | Pearl blade with glowing gold edges, golden wings, a ruby at the heart, and the OWNER tag floating over the tip, drawn on top of everything so everyone can see it |
 
 The shop shows a 3D picture of each real sword, built from the same models.
 
@@ -324,8 +324,10 @@ lune run tools/smoke.luau smoke.rbxl boot
   instant and checks only one counts. It runs every owner command as the owner
   and as a stranger,
   builds a name tag and the leaderboards, gives a stand-in player a sword and
-  checks its trail, measures which way each guard bends, checks no cone wedge
-  shares a bottom plane with another, checks every post is truly upright, and
+  checks its trail, measures which way each guard bends, checks that no two
+  faces in a tree lie on top of each other (the cause of trees flickering as
+  you moved; the old trees had 252 such pairs), checks every post is truly
+  upright, and
   scans every part in the arena for a NaN transform. It checks there are no
   lamps, no fairy lights and no neon right round the spawn. It drives the
   owner panel's server side as the owner, as a stranger and with malformed
@@ -342,8 +344,8 @@ lune run tools/smoke.luau smoke.rbxl boot
   from anywhere; junk amounts and actions; refusals while loading and for 10
   seconds after a hit. It lands a real killing slash and checks the killer
   gets every carried second and the bank is untouched, that a death with no
-  killer still loses the time, and that leaving mid-fight hands your time
-  over. Then saving,
+  killer still loses the time, and that leaving mid-fight keeps your time and
+  saves it. Then saving,
   against an in-memory DataStore: a player leaves and rejoins and gets back
   their time, bank, kills and swords; a Studio save that won't load is never
   written over; and with two stand-in live servers, only one can load a save

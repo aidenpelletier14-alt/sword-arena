@@ -188,11 +188,63 @@ local function post(
 	return rod(name, base, base + Vector3.new(0, height, 0), diameter, color, material, parent)
 end
 
--- A faceted cone: `sides` WedgeParts round an upright axis. A wedge is full
--- height at its back (+Z) and comes to an edge at its front (-Z); each one has
--- its back on the axis and its front on the rim, so together they rise to a
--- peak. Each sits a hair higher than the last, so their bottom faces never
--- share a plane and flicker.
+-- A flat triangle a, b, c, `thickness` thick, made of two WedgeParts. A wedge
+-- has a right-angled triangle for each side face, so any triangle is two of
+-- them back to back, split along its height. This is the usual way to draw an
+-- arbitrary triangle in Roblox.
+local function triangle(
+	name: string,
+	a: Vector3,
+	b: Vector3,
+	c: Vector3,
+	thickness: number,
+	color: Color3,
+	material: Enum.Material,
+	parent: Instance
+)
+	-- Make bc the longest edge, so the split falls inside the triangle.
+	local ab, ac, bc = b - a, c - a, c - b
+	local abd, acd, bcd = ab:Dot(ab), ac:Dot(ac), bc:Dot(bc)
+	if abd > acd and abd > bcd then
+		c, a = a, c
+	elseif acd > bcd and acd > abd then
+		a, b = b, a
+	end
+	ab, ac, bc = b - a, c - a, c - b
+
+	local right = ac:Cross(ab).Unit
+	local up = bc:Cross(right).Unit
+	local back = bc.Unit
+	local height = math.abs(ab:Dot(up))
+
+	for _, half in
+		{
+			{ length = math.abs(ab:Dot(back)), at = (a + b) / 2, right = right, back = back },
+			{ length = math.abs(ac:Dot(back)), at = (a + c) / 2, right = -right, back = -back },
+		}
+	do
+		local wedge = Instance.new("WedgePart")
+		wedge.Name = name
+		wedge.Size = Vector3.new(thickness, height, half.length)
+		wedge.CFrame = CFrame.fromMatrix(half.at, half.right, up, half.back)
+		wedge.Color = color
+		wedge.Material = material
+		wedge.Anchored = true
+		wedge.CanCollide = false
+		wedge.CastShadow = true
+		wedge.TopSurface = Enum.SurfaceType.Smooth
+		wedge.BottomSurface = Enum.SurfaceType.Smooth
+		wedge.Parent = parent
+	end
+end
+
+-- A faceted cone: `sides` flat triangles from the rim up to the peak, each a
+-- thin panel. The panels only meet along their edges -- nothing overlaps --
+-- so no two faces share a plane and flicker as the camera moves. (Cones used
+-- to be overlapping solid wedges, whose faces lay on top of one another.)
+-- `lift` raises the whole cone, `cover` keeps only the top part of it: snow
+-- on a tier is the tier's own cone, lifted a little and cut short, so it
+-- matches the branches exactly and leaves their tips showing.
 local function cone(
 	name: string,
 	base: Vector3,
@@ -203,27 +255,21 @@ local function cone(
 	color: Color3,
 	material: Enum.Material,
 	parent: Instance,
-	-- How wide each wedge is. By default just wide enough to close the cone
-	-- at its base; snow on a tier passes the tier's own width so its wedges
-	-- line up with the branches under them.
-	wedgeWidth: number?
+	cover: number?,
+	lift: number?
 )
-	local width = wedgeWidth or (2 * radius * math.tan(math.pi / sides) + 0.04)
-	for side = 1, sides do
-		local angle = turn + (side - 0.5) / sides * math.pi * 2
-		local out = Vector3.new(math.cos(angle), 0, math.sin(angle))
-		local center = base + out * (radius / 2) + Vector3.new(0, height / 2 + side * 0.004, 0)
-		local wedge = Instance.new("WedgePart")
-		wedge.Name = name
-		wedge.Size = Vector3.new(width, height, radius)
-		wedge.CFrame = CFrame.lookAt(center, center + out)
-		wedge.Color = color
-		wedge.Material = material
-		wedge.Anchored = true
-		wedge.CanCollide = false
-		wedge.TopSurface = Enum.SurfaceType.Smooth
-		wedge.BottomSurface = Enum.SurfaceType.Smooth
-		wedge.Parent = parent
+	local keep = cover or 1
+	local apex = base + Vector3.new(0, height + (lift or 0), 0)
+	-- `radius` reaches the middle of each flat side; the corners are further.
+	local corner = radius / math.cos(math.pi / sides)
+	local function rim(index: number): Vector3
+		local angle = turn + index / sides * math.pi * 2
+		local point = base
+			+ Vector3.new(math.cos(angle) * corner, lift or 0, math.sin(angle) * corner)
+		return apex + (point - apex) * keep
+	end
+	for side = 0, sides - 1 do
+		triangle(name, apex, rim(side), rim(side + 1), 0.08, color, material, parent)
 	end
 end
 
@@ -369,23 +415,21 @@ local function buildPine(base: Vector3, scale: number, decorated: boolean, folde
 			folder
 		)
 
-		-- Snow lying on the branches: a white cone with the same slope as the
-		-- tier, sitting just above it and stopping short of the edge, so a
-		-- fringe of green branch tips shows beneath it. Its wedges are as wide
-		-- as the tier's, so each lies squarely on the one beneath; narrower
-		-- ones let the neighbouring branches poke through in V shapes.
-		local cover = 0.82
+		-- Snow lying on the branches: the tier's own cone, lifted a little and
+		-- stopping short of the edge, so a fringe of green branch tips shows
+		-- beneath it.
 		cone(
 			`PineSnow{index}`,
-			tierBase + Vector3.new(0, (1 - cover) * height + 0.14 * scale, 0),
-			radius * cover,
-			height * cover,
+			tierBase,
+			radius,
+			height,
 			sides,
 			turn,
 			SNOW,
 			Enum.Material.Snow,
 			folder,
-			2 * radius * math.tan(math.pi / sides) + 0.04
+			0.8,
+			0.22 * scale
 		)
 
 		if decorated then

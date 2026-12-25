@@ -361,15 +361,9 @@ local function autosave(profile: Profile)
 end
 
 -- The last save of a visit: reads everything now, then writes and releases
--- the lock in the background.
-local function finish(player: Player, settle: boolean)
-	-- Leaving mid-fight hands your carried time to whoever was fighting you.
-	-- Done before reading the balances, so the save reflects it. Skipped at
-	-- shutdown, when everyone is leaving at once.
-	if settle then
-		SwordService.settleLeaver(player)
-	end
-
+-- the lock in the background. Leaving always keeps your time -- carried and
+-- banked; only a death or a reset loses what you carry.
+local function finish(player: Player)
 	local profile = profiles[player]
 	profiles[player] = nil
 	if not profile or profile.released then
@@ -424,7 +418,7 @@ function DataService.saveNow(player: Player): boolean
 end
 
 function DataService.leave(player: Player)
-	finish(player, true)
+	finish(player)
 end
 
 function DataService.pendingSaves(): number
@@ -452,9 +446,7 @@ function DataService.start()
 		begin(player)
 	end
 	Players.PlayerAdded:Connect(begin)
-	Players.PlayerRemoving:Connect(function(player)
-		finish(player, true)
-	end)
+	Players.PlayerRemoving:Connect(finish)
 
 	game:BindToClose(function()
 		local leaving: { Player } = {}
@@ -462,7 +454,7 @@ function DataService.start()
 			table.insert(leaving, player)
 		end
 		for _, player in leaving do
-			finish(player, false)
+			finish(player)
 		end
 
 		-- Roblox gives about 30 seconds. In Studio, don't hold up the stop

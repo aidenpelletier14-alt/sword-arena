@@ -33,8 +33,6 @@ export type KillFeedEntry = {
 	kind: SwingKind,
 	-- Time the killer took from the victim, if any.
 	stolen: number?,
-	-- True when the victim left the game mid-fight rather than died.
-	fled: boolean?,
 }
 
 export type BankAction = "deposit" | "withdraw"

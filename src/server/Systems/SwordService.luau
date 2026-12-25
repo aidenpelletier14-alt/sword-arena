@@ -756,13 +756,16 @@ local function buildSword(stats: SwordStats): Tool
 	end
 
 	if stats.ownerTag then
-		-- The OWNER tag floats over the sword, wherever the blade is.
+		-- The OWNER tag floats over the tip of the sword, wherever the blade
+		-- is, drawn on top of everything so nothing -- a wall, a player, a
+		-- name tag -- can hide it from anyone.
 		local tag = Instance.new("BillboardGui")
 		tag.Name = "OwnerTag"
 		tag.Adornee = core
-		tag.Size = UDim2.fromScale(3.4, 0.85)
-		tag.StudsOffsetWorldSpace = Vector3.new(0, length / 2 + stats.tipLength + 0.9, 0)
-		tag.MaxDistance = 80
+		tag.Size = UDim2.fromScale(3.8, 0.95)
+		tag.StudsOffsetWorldSpace = Vector3.new(0, length / 2 + stats.tipLength + 1, 0)
+		tag.AlwaysOnTop = true
+		tag.MaxDistance = 150
 		tag.LightInfluence = 0
 		tag.Parent = core
 
@@ -1541,40 +1544,6 @@ function SwordService.secondsSinceHit(player: Player): number?
 		return nil
 	end
 	return os.clock() - record.at
-end
-
--- Leaving the game mid-fight is not a way to keep your time: if someone hit
--- you in the last few seconds, they get it, as if they had finished you off.
--- DataService calls this when a player leaves, before it saves them.
-function SwordService.settleLeaver(player: Player)
-	local record = lastDamagedBy[player]
-	lastDamagedBy[player] = nil
-	if not record or os.clock() - record.at > CREDIT_WINDOW then
-		return
-	end
-
-	local attacker = record.attacker
-	if attacker == player or attacker.Parent == nil then
-		return
-	end
-
-	local stolen = TimeService.takeAll(player, attacker)
-	if stolen <= 0 then
-		return
-	end
-
-	notice:FireClient(
-		attacker,
-		`{player.DisplayName} left mid-fight. +{Format.commas(stolen)} time!`
-	)
-	local entry: Types.KillFeedEntry = {
-		killer = attacker.DisplayName,
-		victim = player.DisplayName,
-		kind = record.kind,
-		stolen = stolen,
-		fled = true,
-	}
-	killFeed:FireAllClients(entry)
 end
 
 local function onCharacterAdded(player: Player, character: Model)

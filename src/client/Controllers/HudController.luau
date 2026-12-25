@@ -865,11 +865,7 @@ local function onKillFeed(entry: Types.KillFeedEntry)
 	line.TextStrokeTransparency = 0.5
 	local stolen = entry.stolen
 	local loot = if stolen and stolen > 0 then `  +{withCommas(stolen)} time` else ""
-	if entry.fled then
-		line.Text = `{entry.victim} fled from {entry.killer}{loot}`
-	else
-		line.Text = `{entry.killer} {verb} {entry.victim}{loot}`
-	end
+	line.Text = `{entry.killer} {verb} {entry.victim}{loot}`
 
 	if entry.killer == player.DisplayName then
 		line.TextColor3 = INK.good

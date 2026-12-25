@@ -739,7 +739,6 @@ elseif runClient then
 
 	step("kill feed shows the time that changed hands", function()
 		remotesFolder:FindFirstChild("KillFeed").OnClientEvent:Fire({ killer = "Raider", victim = "Bob", kind = "Slash", stolen = 1234 })
-		remotesFolder:FindFirstChild("KillFeed").OnClientEvent:Fire({ killer = "Raider", victim = "Runner", kind = "Slash", stolen = 500, fled = true })
 		local feed = playerGui:FindFirstChild("SwordArenaHud"):FindFirstChild("KillFeed")
 		local lines = {}
 		for _, child in feed:GetChildren() do
@@ -748,7 +747,6 @@ elseif runClient then
 		local all = table.concat(lines, " | ")
 		print(`  info  feed: {all}`)
 		assert(all:find("Raider slashed Bob  %+1,234 time"), "no loot in the kill line")
-		assert(all:find("Runner fled from Raider  %+500 time"), "no 'fled' line")
 	end)
 
 	-- Settings, world effects, the auto clicker, and the swing others see.
@@ -1336,31 +1334,81 @@ if not runClient and not runBoot and workspace:FindFirstChild("Arena") then
 		assert(swingEffects() - before == 1, "the server accepted a made-up swing kind")
 	end)
 
-	step("pines: cone wedges never share a bottom plane, and foliage is not solid", function()
-		local groups = {}
+	step("trees: no two faces lie on top of each other, so nothing flickers", function()
+		-- Every branch and snow piece of one tree.
+		local trunk = arenaFolder():FindFirstChild("PineTrunk")
+		local at = trunk.CFrame.Position
+		local pieces = {}
 		for _, part in arenaFolder():GetChildren() do
-			local tier = part.Name:match("^PineWedge(%d)$")
-			if tier then
-				assert(not part.CanCollide, "pine foliage is solid")
-				table.insert(groups, part)
+			if part:IsA("WedgePart") and (part.Name:match("^PineWedge") or part.Name:match("^PineSnow")) then
+				local p = part.CFrame.Position
+				if math.sqrt((p.X - at.X) ^ 2 + (p.Z - at.Z) ^ 2) < 12 then
+					assert(not part.CanCollide, "pine foliage is solid")
+					table.insert(pieces, part)
+				end
 			end
 		end
-		assert(#groups % 8 == 0 and #groups > 0, `{#groups} wedges is not a whole number of 8-sided cones`)
-		-- Wedges are built eight at a time, one cone after another.
-		local worst = math.huge
-		for start = 1, #groups, 8 do
-			local bottoms = {}
-			for i = start, start + 7 do
-				local w = groups[i]
-				table.insert(bottoms, w.CFrame.Position.Y - w.Size.Y / 2)
-			end
-			table.sort(bottoms)
-			for i = 2, #bottoms do
-				worst = math.min(worst, bottoms[i] - bottoms[i - 1])
+		assert(#pieces > 0, "no tree pieces found")
+
+		-- Each face of each wedge: its corners, and the normal pointing out of
+		-- the part.
+		local faces = {}
+		for _, w in pieces do
+			local cf, h = w.CFrame, w.Size / 2
+			local function c(x, y, z) return cf * roblox.Vector3.new(x * h.X, y * h.Y, z * h.Z) end
+			for _, corners in {
+				{ c(-1, -1, -1), c(1, -1, -1), c(1, -1, 1), c(-1, -1, 1) }, -- bottom
+				{ c(-1, -1, 1), c(1, -1, 1), c(1, 1, 1), c(-1, 1, 1) }, -- back
+				{ c(-1, -1, -1), c(1, -1, -1), c(1, 1, 1), c(-1, 1, 1) }, -- slope
+				{ c(-1, -1, -1), c(-1, -1, 1), c(-1, 1, 1) }, -- one side
+				{ c(1, -1, -1), c(1, -1, 1), c(1, 1, 1) }, -- the other
+			} do
+				local mid = roblox.Vector3.zero
+				for _, v in corners do mid += v end
+				mid /= #corners
+				local n = (corners[2] - corners[1]):Cross(corners[3] - corners[1])
+				if n.Magnitude > 1e-9 then
+					n = n.Unit
+					if n:Dot(mid - cf.Position) < 0 then n = -n end
+					table.insert(faces, { part = w, corners = corners, mid = mid, n = n, d = n:Dot(corners[1]) })
+				end
 			end
 		end
-		print(`  info  {#groups // 8} cones; smallest gap between wedge bottoms {string.format("%.4f", worst)} studs`)
-		assert(worst > 0.002, "two wedges in a cone share a bottom plane")
+
+		local function inside(q, face)
+			local sign = 0
+			local count = #face.corners
+			for i = 1, count do
+				local a, b = face.corners[i], face.corners[i % count + 1]
+				local side = (b - a):Cross(q - a):Dot(face.n)
+				if math.abs(side) > 1e-6 then
+					local s = if side > 0 then 1 else -1
+					if sign == 0 then sign = s elseif s ~= sign then return false end
+				end
+			end
+			return true
+		end
+
+		-- Two faces flicker when they point the same way, lie in the same
+		-- plane (to within 0.02 studs) and cover the same spot.
+		local clashes = 0
+		for i = 1, #faces do
+			local f = faces[i]
+			for j = i + 1, #faces do
+				local g = faces[j]
+				if f.part ~= g.part and f.n:Dot(g.n) > 0.9999 and math.abs(f.d - g.d) < 0.02 then
+					for _, v in f.corners do
+						local q = f.mid + (v - f.mid) * 0.7
+						if inside(q - g.n * (g.n:Dot(q) - g.d), g) then
+							clashes += 1
+							break
+						end
+					end
+				end
+			end
+		end
+		print(`  info  one tree: {#pieces} pieces, {#faces} faces, {clashes} overlapping`)
+		assert(clashes == 0, `{clashes} pairs of faces lie on top of each other and will flicker`)
 	end)
 
 	step("the plaza tree is smaller and in the corner", function()
@@ -1613,6 +1661,7 @@ if not runClient and not runBoot and workspace:FindFirstChild("Arena") then
 		assert(tool and tool:GetAttribute("SwordId") == "Owner", "the owner was not given the Owner sword")
 		local tag = tool:FindFirstChild("OwnerTag", true)
 		assert(tag and tag:IsA("BillboardGui"), "no OWNER tag over the sword")
+		assert(tag.AlwaysOnTop, "the OWNER tag can be hidden behind things")
 		assert(tag:FindFirstChild("Text").Text:find("OWNER"), "the tag does not say OWNER")
 		for _, needed in { "WingL1", "WingR3", "GuardGem", "EdgeUpper" } do
 			assert(tool:FindFirstChild(needed), `the Owner sword is missing {needed}`)
@@ -1868,7 +1917,7 @@ if not runClient and not runBoot and workspace:FindFirstChild("Arena") then
 		print(`  info  {msg}`)
 	end)
 
-	step("leaving mid-fight hands your carried time to the attacker", function()
+	step("leaving mid-fight keeps your time: it is saved, not handed over", function()
 		local runner, runnerChar, runnerRoot = makePlayer("Runner", 6161)
 		players.PlayerAdded:Fire(runner)
 		dropShield(runnerChar)
@@ -1880,11 +1929,9 @@ if not runClient and not runBoot and workspace:FindFirstChild("Arena") then
 		overlapResult = {}
 		local before = time.totalFor(raider)
 		data.leave(runner)
-		assert(time.totalFor(raider) == before + 500, `raider got {time.totalFor(raider) - before}`)
+		assert(time.totalFor(raider) == before, "the attacker was handed the leaver's time")
 		local record = studioStore().data["player_6161"]
-		assert(record.carried == 0 and record.lock == nil, "the runner's save kept the time, or stayed locked")
-		local entry = lastFeed()
-		assert(entry and entry.fled and entry.stolen == 500, "no 'fled' line in the kill feed")
+		assert(record.carried == 500 and record.lock == nil, `saved {record.carried}, or stayed locked`)
 	end)
 
 	local back
