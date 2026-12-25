@@ -97,8 +97,11 @@ end
 
 export type OrbTier = {
 	name: string,
-	-- The smallest value with this colour.
+	-- The smallest and largest value with this colour.
 	from: number,
+	to: number,
+	-- How often this colour is picked, relative to the others.
+	weight: number,
 	color: Color3,
 }
 
@@ -446,24 +449,40 @@ return table.freeze({
 	}),
 
 	-- Time orbs: floating on the snow now and then. Walk into one to take the
-	-- time inside it. The colour says roughly how much.
+	-- time inside it. Three colours, cheapest first: white (50 at most), green,
+	-- purple. The cheaper the colour, the more often it turns up.
 	ORBS = table.freeze({
 		ROLL_INTERVAL = 15,
-		CHANCE = 0.2,
+		CHANCE = 0.3,
 		MAX_ACTIVE = 4,
 		LIFETIME = 90,
-		MIN_VALUE = 50,
 		MAX_VALUE = 1500,
 		-- From the orb's centre, checked on the server when it is touched.
 		PICKUP_RANGE = 7,
-		-- Ascending: an orb takes the colour of the last tier its value
-		-- reaches.
+		-- Ascending. An orb's value is picked within its colour's range, in
+		-- tens; `weight` is how often each colour is picked.
 		TIERS = table.freeze({
-			table.freeze({ name = "Green", from = 0, color = Color3.fromRGB(96, 222, 120) }),
-			table.freeze({ name = "Blue", from = 200, color = Color3.fromRGB(80, 170, 255) }),
-			table.freeze({ name = "Purple", from = 400, color = Color3.fromRGB(176, 96, 255) }),
-			table.freeze({ name = "Gold", from = 750, color = Color3.fromRGB(255, 200, 60) }),
-			table.freeze({ name = "Red", from = 1200, color = Color3.fromRGB(255, 70, 80) }),
+			table.freeze({
+				name = "White",
+				from = 10,
+				to = 50,
+				weight = 50,
+				color = Color3.fromRGB(236, 242, 255),
+			}),
+			table.freeze({
+				name = "Green",
+				from = 60,
+				to = 490,
+				weight = 35,
+				color = Color3.fromRGB(96, 222, 120),
+			}),
+			table.freeze({
+				name = "Purple",
+				from = 500,
+				to = 1500,
+				weight = 15,
+				color = Color3.fromRGB(176, 96, 255),
+			}),
 		}) :: { OrbTier },
 	}),
 
@@ -494,12 +513,11 @@ return table.freeze({
 		FOV_MIN = 50,
 		FOV_MAX = 120,
 		FOV_DEFAULT = 70,
-		-- The auto clicker clicks at most this many times a second. It is the
-		-- same cap the server puts on everyone's swings, and each sword's
-		-- cooldown still applies, so it never swings faster than a quick
-		-- clicker could.
-		AUTO_CLICK_MAX_CPS = 8,
-		AUTO_CLICK_DEFAULT_CPS = 6,
+		-- The auto clicker clicks at most this many times a second, and each
+		-- sword's cooldown still applies, so it never swings faster than a
+		-- quick clicker could.
+		AUTO_CLICK_MAX_CPS = 3,
+		AUTO_CLICK_DEFAULT_CPS = 3,
 	}),
 
 	-- Saving. Carried time, banked time, kills, and owned swords are kept

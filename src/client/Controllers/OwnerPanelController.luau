@@ -941,6 +941,7 @@ end
 
 function OwnerPanelController.setOpen(open: boolean)
 	isOpen = open
+	HudController.notePanel("Owner", open)
 	if open then
 		-- One panel at a time.
 		HudController.closeOtherPanels("Owner")
@@ -960,7 +961,7 @@ end
 
 local function updateVisibility()
 	local owner = player:GetAttribute("IsOwner") == true
-	tab.Visible = owner
+	HudController.refreshTabs()
 	if not owner and isOpen then
 		OwnerPanelController.setOpen(false)
 	end
@@ -977,6 +978,10 @@ function OwnerPanelController.init()
 end
 
 function OwnerPanelController.start()
+	-- Shown only to the owner, and hidden like every tab while a panel is open.
+	HudController.registerTab(tab, function(): boolean
+		return player:GetAttribute("IsOwner") == true
+	end)
 	updateVisibility()
 	player:GetAttributeChangedSignal("IsOwner"):Connect(updateVisibility)
 

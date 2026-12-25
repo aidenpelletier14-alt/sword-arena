@@ -698,7 +698,7 @@ elseif runClient then
 		bankTab.Activated:Fire()
 		assert(bankPanel.Visible and bankController.isOpen(), "panel did not open")
 		local hudGui = playerGui:FindFirstChild("SwordArenaHud")
-		assert(hudGui:FindFirstChild("SwordsTab").Visible, "the shop stayed open under the bank")
+		assert(not hudGui:FindFirstChild("SwordsTab").Visible, "the SWORDS tab shows over the bank")
 		remotesFolder:FindFirstChild("PlayerState").OnClientEvent:Fire(snapshot(1234, 5678, true))
 		local onYou = bankPanel:FindFirstChild("OnYou"):FindFirstChild("Value").Text
 		local inBank = bankPanel:FindFirstChild("InBank"):FindFirstChild("Value").Text
@@ -772,6 +772,28 @@ elseif runClient then
 		local owner, bankY = y("OwnerPanel", "OwnerTab"), y("SwordArenaBank", "BankTab")
 		local swordsY, settingsY = y("SwordArenaHud", "SwordsTab"), y("SwordArenaSettings", "SettingsTab")
 		assert(owner < bankY and bankY < swordsY and swordsY < settingsY, `tabs at {owner}, {bankY}, {swordsY}, {settingsY}`)
+	end)
+
+	step("while any panel is open, every tab hides; they come back when it closes", function()
+		local function tabs()
+			return {
+				playerGui:FindFirstChild("OwnerPanel"):FindFirstChild("OwnerTab"),
+				playerGui:FindFirstChild("SwordArenaBank"):FindFirstChild("BankTab"),
+				playerGui:FindFirstChild("SwordArenaHud"):FindFirstChild("SwordsTab"),
+				playerGui:FindFirstChild("SwordArenaSettings"):FindFirstChild("SettingsTab"),
+			}
+		end
+		bankController.setOpen(false)
+		for _, open in { function() hud.setShopOpen(true) end, function() bankController.setOpen(true) end, function() settings.setOpen(true) end } do
+			open()
+			for _, tab in tabs() do
+				assert(not tab.Visible, `{tab.Name} still shows over an open panel`)
+			end
+		end
+		settings.setOpen(false)
+		for _, tab in tabs() do
+			assert(tab.Visible, `{tab.Name} did not come back`)
+		end
 	end)
 
 	step("the SETTINGS tab opens settings, and only one panel is open at a time", function()
@@ -1638,25 +1660,29 @@ if not runClient and not runBoot and workspace:FindFirstChild("Arena") then
 
 	-- Orbs ---------------------------------------------------------------------
 	local orbs = systems.OrbService
-	step("orb values: random, in tens, never over 1,500, mostly small", function()
+	step("orbs: only white, green and purple; white worth 50 at most; never over 1,500", function()
 		local tiers = {}
 		for _ = 1, 3000 do
 			local v = orbs.rollValue()
-			assert(v >= 50 and v <= 1500 and v % 10 == 0, `bad orb value {v}`)
+			assert(v >= 10 and v <= 1500 and v % 10 == 0, `bad orb value {v}`)
 			local name = orbs.tierFor(v).name
+			assert(name == "White" or name == "Green" or name == "Purple", `a {name} orb`)
+			if name == "White" then assert(v <= 50, `a white orb worth {v}`) end
 			tiers[name] = (tiers[name] or 0) + 1
 		end
-		print(`  info  3000 orbs: green {tiers.Green or 0}, blue {tiers.Blue or 0}, purple {tiers.Purple or 0}, gold {tiers.Gold or 0}, red {tiers.Red or 0}`)
-		assert((tiers.Green or 0) > (tiers.Red or 0) * 3, "big orbs are not rarer than small ones")
-		assert(Config.ORBS.CHANCE == 0.2 and Config.ORBS.MAX_VALUE == 1500, "orb chance or cap wrong")
+		print(`  info  3000 orbs: white {tiers.White or 0}, green {tiers.Green or 0}, purple {tiers.Purple or 0}`)
+		assert((tiers.White or 0) > (tiers.Green or 0) and (tiers.Green or 0) > (tiers.Purple or 0), "cheap orbs are not the commonest")
+		assert(#Config.ORBS.TIERS == 3, "there are more than three orb colours")
+		assert(Config.ORBS.CHANCE == 0.3 and Config.ORBS.MAX_VALUE == 1500, "orb chance or cap wrong")
 	end)
 
-	step("orb colours go by value: a 500 orb is purple", function()
-		assert(orbs.tierFor(50).name == "Green", "50")
-		assert(orbs.tierFor(250).name == "Blue", "250")
+	step("orb colours go by value: 50 is white, 60 green, 500 purple", function()
+		assert(orbs.tierFor(10).name == "White", "10")
+		assert(orbs.tierFor(50).name == "White", "50")
+		assert(orbs.tierFor(60).name == "Green", "60")
+		assert(orbs.tierFor(490).name == "Green", "490")
 		assert(orbs.tierFor(500).name == "Purple", "500")
-		assert(orbs.tierFor(900).name == "Gold", "900")
-		assert(orbs.tierFor(1500).name == "Red", "1500")
+		assert(orbs.tierFor(1500).name == "Purple", "1500")
 	end)
 
 	step("walking into an orb gives its time, once; from far away it doesn't", function()

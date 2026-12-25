@@ -2,9 +2,9 @@
 -- Time orbs: now and then an orb floats over the snow with some time inside.
 -- Walk into it and the time is yours (carried, so bank it).
 --
--- Every 15 seconds there is a 20% chance one appears, up to four at once.
--- Each holds a random amount, at most 1,500; most are small and the big ones
--- are rare. The colour says roughly how much: green, blue, purple, gold, red.
+-- Every 15 seconds there is a 30% chance one appears, up to four at once.
+-- Three colours, cheapest first: white (50 at most), green, purple (up to
+-- 1,500). The cheaper the colour, the more often it turns up.
 --
 -- Touching is checked here, on the server: the player must be alive, loaded,
 -- and really standing at the orb.
@@ -51,12 +51,26 @@ function OrbService.tierFor(value: number): Config.OrbTier
 	return chosen
 end
 
--- A random amount, rounded to 10. Cubing the random number piles the values
--- toward the low end: about half are green, and red is rare.
+-- A random amount: first a colour, by weight, then a value in that colour's
+-- range, in tens. Within a range the low end is likelier, so a 1,500 purple
+-- is rare.
 function OrbService.rollValue(): number
-	local span = ORBS.MAX_VALUE - ORBS.MIN_VALUE
-	local value = ORBS.MIN_VALUE + span * math.random() ^ 3
-	return math.clamp(math.floor(value / 10 + 0.5) * 10, ORBS.MIN_VALUE, ORBS.MAX_VALUE)
+	local total = 0
+	for _, tier in ORBS.TIERS do
+		total += tier.weight
+	end
+	local pick = math.random() * total
+	local chosen = ORBS.TIERS[#ORBS.TIERS]
+	for _, tier in ORBS.TIERS do
+		pick -= tier.weight
+		if pick <= 0 then
+			chosen = tier
+			break
+		end
+	end
+	local value = chosen.from + (chosen.to - chosen.from) * math.random() ^ 2
+	local rounded = math.floor(value / 10 + 0.5) * 10
+	return math.clamp(rounded, chosen.from, math.min(chosen.to, ORBS.MAX_VALUE))
 end
 
 function OrbService.list(): { { value: number, center: Vector3, model: Model } }

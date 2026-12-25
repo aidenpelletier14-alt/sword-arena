@@ -38,10 +38,10 @@ Solo works: there are no rounds and no minimum player count.
   withdraw it. One rule: no deposits for 10 seconds after you are hit, so a
   fight you are losing can't be escaped by banking.
 - **Time orbs** float over the snow now and then: every 15 seconds there is a
-  20% chance one appears, up to four at once. Each holds a random amount up
-  to 1,500, most of them small. The colour gives it away — green, blue,
-  purple (around 500), gold, red — and the amount floats above it. Walk into
-  one to take it.
+  30% chance one appears, up to four at once. Three colours, cheapest first:
+  **white** (10 to 50), **green** (60 to 490) and **purple** (500 to 1,500).
+  The cheaper the colour, the more often it turns up, and the amount floats
+  above each orb. Walk into one to take it.
 - **Progress saves.** Carried time, banked time, kills, the swords you own and
   the one you were holding are all kept between visits.
 - **Time zones** appear on the snow: a thin ring with a circle of dashes
@@ -71,11 +71,12 @@ Solo works: there are no rounds and no minimum player count.
 - The **SETTINGS** tab, under SWORDS: field of view (up to 120), visual
   effects on or off (snowfall, trails, sparkles and flames; swings always
   show), outlines round other players' hitboxes, and an **auto clicker** that
-  swings for you while your sword is out, at up to 8 clicks a second. Each
+  swings for you while your sword is out, at up to 3 clicks a second. Each
   sword's cooldown still applies, here and on the server, so it is never
   faster than clicking. Settings last for the visit.
 - Down the right edge, top to bottom: **OWNER** (owner only), **BANK**,
-  **SWORDS**, **SETTINGS**. Opening one panel closes the others.
+  **SWORDS**, **SETTINGS**. Opening one panel closes the others, and the tabs
+  hide while a panel is open.
 
 ### The swords
 
@@ -334,8 +335,8 @@ lune run tools/smoke.luau smoke.rbxl boot
   there is a 3D model of each for the shop; and only the owner can hold the
   Owner sword, which wears the OWNER tag. Then the zones: the 10x black zone,
   and every zone with one thin ring, a soft tint, circling dashes and no big
-  glow. Then the orbs: values stay in tens up to 1,500 and big ones are rare,
-  colours follow value, and walking into one pays once while touching it from
+  glow. Then the orbs: only white, green and purple, white worth 50 at most,
+  values in tens up to 1,500, cheap colours commonest, colours follow value, and walking into one pays once while touching it from
   far away pays nothing. Then the snow: snow caps on every tree tier, no blobs
   left, and real terrain drifts. Then the bank: deposits, withdraws and "all"
   from anywhere; junk amounts and actions; refusals while loading and for 10
@@ -369,7 +370,7 @@ lune run tools/smoke.luau smoke.rbxl boot
   bug where friends saw you swing a sword that never moved), with the trail
   following the effects setting; hitbox outlines appear and go; the auto
   clicker sends one plain slash, never through the cooldown, never on the
-  plaza, with CPS held between 1 and 8; and every shop row has a 3D icon and
+  plaza, with CPS held between 1 and 3; and every shop row has a 3D icon and
   no glow box.
 - **boot** runs the real `init.server.luau`, with broken leftover modules
   planted in the place, and checks they are cleaned up and nothing is

@@ -63,7 +63,6 @@ type SwordStatsLike = Config.SwordStats
 local rows: { [string]: Row } = {}
 
 local shopPanel: Frame
-local shopToggle: TextButton
 local shopOpen = false
 
 local SHOP_OPEN_POSITION = UDim2.fromScale(0.985, 0.5)
@@ -371,6 +370,41 @@ HudController.TAB_Y = table.freeze({
 	Settings = 0.59,
 })
 
+-- Every tab on the right edge, and which panels are open. While any panel is
+-- open, every tab hides, so the tabs never sit on top of a panel; they come
+-- back when the last panel closes. `shown` is an extra condition, such as
+-- "this player is the owner".
+type TabEntry = { button: GuiObject, shown: (() -> boolean)? }
+local tabs: { TabEntry } = {}
+local openPanels: { [string]: boolean } = {}
+
+function HudController.refreshTabs()
+	local anyOpen = next(openPanels) ~= nil
+	for _, entry in tabs do
+		local shown = entry.shown
+		entry.button.Visible = not anyOpen and (shown == nil or shown())
+	end
+end
+
+function HudController.registerTab(button: GuiObject, shown: (() -> boolean)?)
+	table.insert(tabs, { button = button, shown = shown })
+	HudController.refreshTabs()
+end
+
+-- Each panel calls this as it opens and closes.
+function HudController.notePanel(name: string, open: boolean)
+	if open then
+		openPanels[name] = true
+	else
+		openPanels[name] = nil
+	end
+	HudController.refreshTabs()
+end
+
+function HudController.anyPanelOpen(): boolean
+	return next(openPanels) ~= nil
+end
+
 -- A tab on the right edge, styled like the others: an icon and a word.
 function HudController.makeTab(
 	parent: Instance,
@@ -412,6 +446,7 @@ function HudController.makeTab(
 	text.Size = UDim2.fromScale(0.56, 0.48)
 	text.TextXAlignment = Enum.TextXAlignment.Left
 	text.Text = caption
+	HudController.registerTab(button)
 	return button
 end
 
@@ -473,7 +508,7 @@ local function buildShopToggle(gui: ScreenGui)
 		HudController.setShopOpen(not shopOpen)
 	end)
 
-	shopToggle = button
+	HudController.registerTab(button)
 end
 
 function HudController.setShopOpen(open: boolean)
@@ -481,7 +516,7 @@ function HudController.setShopOpen(open: boolean)
 		return
 	end
 	shopOpen = open
-	shopToggle.Visible = not open
+	HudController.notePanel("Shop", open)
 
 	if open then
 		HudController.closeOtherPanels("Shop")

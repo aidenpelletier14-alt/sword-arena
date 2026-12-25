@@ -439,6 +439,7 @@ end
 
 function BankController.setOpen(open: boolean)
 	isOpen = open
+	HudController.notePanel("Bank", open)
 	if open then
 		-- One panel at a time.
 		HudController.closeOtherPanels("Bank")

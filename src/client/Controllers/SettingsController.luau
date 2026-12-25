@@ -388,6 +388,7 @@ end
 
 function SettingsController.setOpen(open: boolean)
 	isOpen = open
+	HudController.notePanel("Settings", open)
 	if open then
 		HudController.closeOtherPanels("Settings")
 		fitToScreen()
