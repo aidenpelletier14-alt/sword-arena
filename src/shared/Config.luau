@@ -34,9 +34,10 @@ export type SwordStats = {
 	hitboxReach: number,
 
 	-- Optional effects. Applied server-side; nil means the sword lacks it.
-	-- No sword uses them at the moment: every sword hits the same, so a
-	-- dearer sword is a look, not an edge. Galaxy and Time only reach a
-	-- little further.
+	-- No sword uses them at the moment. Every sword but the owner's hits the
+	-- same: half your health a hit, so two hits kill, and a double tap kills
+	-- outright. Galaxy and Time only reach a little further. The Owner Sword
+	-- kills in one hit.
 	-- Burn: damage per second for a duration, refreshed rather than stacked.
 	burnDamagePerSecond: number?,
 	burnDuration: number?,
@@ -159,8 +160,8 @@ return table.freeze({
 			displayName = "Regular Sword",
 			tagline = "The classic. Free.",
 			cost = 0,
-			slashDamage = 25,
-			lungeDamage = 50,
+			slashDamage = 50,
+			lungeDamage = 100,
 			slashCooldown = 0.5,
 			lungeCooldown = 1.1,
 			hitboxSize = Vector3.new(4, 5, 7),
@@ -191,8 +192,8 @@ return table.freeze({
 			displayName = "Fire Sword",
 			tagline = "A blade that burns. Same power as the classic.",
 			cost = 500,
-			slashDamage = 25,
-			lungeDamage = 50,
+			slashDamage = 50,
+			lungeDamage = 100,
 			slashCooldown = 0.5,
 			lungeCooldown = 1.1,
 			hitboxSize = Vector3.new(4, 5, 7),
@@ -225,8 +226,8 @@ return table.freeze({
 			displayName = "Void Sword",
 			tagline = "Cracked black steel. Same power as the classic.",
 			cost = 1500,
-			slashDamage = 25,
-			lungeDamage = 50,
+			slashDamage = 50,
+			lungeDamage = 100,
 			slashCooldown = 0.5,
 			lungeCooldown = 1.1,
 			hitboxSize = Vector3.new(4, 5, 7),
@@ -259,8 +260,8 @@ return table.freeze({
 			displayName = "Galaxy Sword",
 			tagline = "Full of stars. A little more reach.",
 			cost = 3000,
-			slashDamage = 25,
-			lungeDamage = 50,
+			slashDamage = 50,
+			lungeDamage = 100,
 			slashCooldown = 0.5,
 			lungeCooldown = 1.1,
 			hitboxSize = Vector3.new(4, 5, 8),
@@ -295,8 +296,8 @@ return table.freeze({
 			displayName = "Time Sword",
 			tagline = "Ticks like a clock. The most reach.",
 			cost = 5500,
-			slashDamage = 25,
-			lungeDamage = 50,
+			slashDamage = 50,
+			lungeDamage = 100,
 			slashCooldown = 0.5,
 			lungeCooldown = 1.1,
 			hitboxSize = Vector3.new(4, 5, 8.5),
@@ -323,15 +324,15 @@ return table.freeze({
 		}),
 		-- Only Nickibadbae23 holds this one: a pearl blade with glowing gold
 		-- edges, golden wings for a guard, a ruby at the heart, and the OWNER
-		-- tag floating over it. Hits like every other sword.
+		-- tag floating over it. Kills in one hit, and has six abilities.
 		sword({
 			id = "Owner",
 			displayName = "Owner Sword",
-			tagline = "Only the owner holds this one.",
+			tagline = "Only the owner holds this one. One hit kills.",
 			cost = 0,
 			ownerOnly = true,
-			slashDamage = 25,
-			lungeDamage = 50,
+			slashDamage = 100,
+			lungeDamage = 100,
 			slashCooldown = 0.5,
 			lungeCooldown = 1.1,
 			hitboxSize = Vector3.new(4, 5, 7),
@@ -567,79 +568,82 @@ return table.freeze({
 		MAX_AMOUNT = 1e15,
 	}),
 
-	-- The Owner Sword's abilities, on the ABILITIES page of the SETTINGS tab
-	-- and on these keys. Only the owner, holding the Owner Sword, can use
-	-- them; the server checks both, and the cooldowns. Nobody standing on the
-	-- plaza is ever touched.
+	-- The Owner Sword's abilities: buttons on the left of the screen while the
+	-- owner holds the Owner Sword, and these keys. Only the owner can use them;
+	-- the server checks that, the sword and the cooldowns. Nobody standing on
+	-- the plaza, or under spawn protection, is ever touched.
 	ABILITIES = table.freeze({
 		LIST = table.freeze({
 			table.freeze({
-				id = "Shockwave",
-				name = "Shockwave",
-				icon = "💥",
+				id = "Judgement",
+				name = "Judgement",
+				icon = "🌟",
 				key = Enum.KeyCode.Z,
 				keyLabel = "Z",
-				cooldown = 6,
-				description = "A golden ring blasts everyone near you away.",
+				cooldown = 15,
+				description = "Pillars of light strike every enemy within 60 studs. Instant kill.",
 			}),
 			table.freeze({
-				id = "Blink",
-				name = "Blink",
-				icon = "✨",
+				id = "BlackHole",
+				name = "Black Hole",
+				icon = "🌀",
 				key = Enum.KeyCode.X,
 				keyLabel = "X",
-				cooldown = 3,
-				description = "Flash 25 studs forward.",
+				cooldown = 12,
+				description = "A black hole ahead pulls everyone in for 3 seconds, then crushes them.",
 			}),
 			table.freeze({
-				id = "Lightning",
-				name = "Lightning",
-				icon = "⚡",
+				id = "TimeStop",
+				name = "Time Stop",
+				icon = "⏱️",
 				key = Enum.KeyCode.C,
 				keyLabel = "C",
-				cooldown = 8,
-				description = "Strike the nearest enemy within 60 studs.",
+				cooldown = 20,
+				description = "Every enemy on the map freezes for 5 seconds.",
 			}),
 			table.freeze({
-				id = "Freeze",
-				name = "Freeze",
-				icon = "❄️",
+				id = "Inferno",
+				name = "Inferno",
+				icon = "🔥",
 				key = Enum.KeyCode.V,
 				keyLabel = "V",
-				cooldown = 12,
-				description = "Freeze everyone near you for 3 seconds.",
+				cooldown = 8,
+				description = "A wall of fire burns everything in front of you. Instant kill.",
 			}),
 			table.freeze({
-				id = "Shield",
-				name = "Divine Shield",
-				icon = "🛡️",
+				id = "Assassinate",
+				name = "Assassinate",
+				icon = "🗡️",
 				key = Enum.KeyCode.B,
 				keyLabel = "B",
-				cooldown = 20,
-				description = "Heal to full and be untouchable for 5 seconds.",
+				cooldown = 4,
+				description = "Teleport behind the nearest enemy within 80 studs and finish them.",
 			}),
 			table.freeze({
-				id = "Meteor",
-				name = "Meteor",
-				icon = "☄️",
+				id = "Ascension",
+				name = "Ascension",
+				icon = "👑",
 				key = Enum.KeyCode.N,
 				keyLabel = "N",
-				cooldown = 10,
-				description = "Call a meteor down in front of you.",
+				cooldown = 25,
+				description = "Invincible and twice as fast for 10 seconds.",
 			}),
 		}) :: { AbilityInfo },
-		SHOCKWAVE_RADIUS = 22,
-		SHOCKWAVE_DAMAGE = 10,
-		BLINK_DISTANCE = 25,
-		LIGHTNING_RANGE = 60,
-		LIGHTNING_DAMAGE = 35,
-		FREEZE_RADIUS = 24,
-		FREEZE_SECONDS = 3,
-		SHIELD_SECONDS = 5,
-		METEOR_DISTANCE = 30,
-		METEOR_RADIUS = 12,
-		METEOR_DAMAGE = 45,
-		METEOR_FALL = 1.2,
+		-- Enough to kill anyone.
+		KILL_DAMAGE = 1000,
+		JUDGEMENT_RANGE = 60,
+		BLACK_HOLE_DISTANCE = 25,
+		BLACK_HOLE_PULL_RADIUS = 30,
+		BLACK_HOLE_KILL_RADIUS = 10,
+		BLACK_HOLE_SECONDS = 3,
+		BLACK_HOLE_PULL_SPEED = 40,
+		TIME_STOP_SECONDS = 5,
+		INFERNO_RANGE = 40,
+		-- Half the width of the fire, in degrees either side of straight ahead.
+		INFERNO_ANGLE = 35,
+		ASSASSINATE_RANGE = 80,
+		ASCENSION_SECONDS = 10,
+		ASCENSION_SPEED = 2,
 	}),
 
 	-- The SETTINGS tab.

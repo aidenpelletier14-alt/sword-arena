@@ -1,12 +1,14 @@
 --!strict
--- The Owner Sword's abilities on this screen: the ABILITIES page of the
--- SETTINGS tab (the owner's only), their keys, their cooldowns, and drawing
--- every ability's effect for everyone.
+-- The Owner Sword's abilities on this screen: a bar of buttons on the left
+-- side while the owner holds the Owner Sword, their keys on a keyboard, their
+-- cooldowns, and drawing every ability's effect for everyone.
 --
--- Nothing here decides anything. Pressing a key or a USE button sends only the
--- ability's id; the server checks the sender is the owner holding the Owner
--- Sword, and the cooldown, and then tells every client what to draw.
+-- The buttons are sized from the screen's height, so they are big enough to
+-- tap on a phone, and sit above the thumbstick. Nothing here decides anything:
+-- a button or key sends only the ability's id, and the server checks the
+-- sender is the owner holding the Owner Sword, and the cooldown.
 
+local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -17,21 +19,21 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 
-local SettingsController = require(script.Parent:WaitForChild("SettingsController"))
+local HudController = require(script.Parent:WaitForChild("HudController"))
 
 local ABILITIES = Config.ABILITIES
 local player = Players.LocalPlayer
 
 local GOLD = Color3.fromRGB(255, 212, 96)
 local INK = {
-	card = Color3.fromRGB(28, 32, 44),
+	button = Color3.fromRGB(20, 22, 34),
 	text = Color3.fromRGB(240, 244, 252),
-	dim = Color3.fromRGB(150, 160, 182),
-	ready = Color3.fromRGB(196, 150, 40),
-	waiting = Color3.fromRGB(60, 64, 82),
+	dim = Color3.fromRGB(170, 178, 200),
 	ok = Color3.fromRGB(130, 230, 150),
 	fail = Color3.fromRGB(255, 120, 120),
 }
+
+local COLUMNS = 2
 
 local AbilityController = {}
 
@@ -39,10 +41,17 @@ local useAbility: RemoteEvent
 local abilityReply: RemoteEvent
 local abilityEffect: RemoteEvent
 
-type Row = { button: TextButton, info: Config.AbilityInfo }
-local rows: { [string]: Row } = {}
+type Slot = {
+	button: TextButton,
+	cover: Frame,
+	countdown: TextLabel,
+	info: Config.AbilityInfo,
+}
+local slots: { [string]: Slot } = {}
 local readyAt: { [string]: number } = {}
+local bar: Frame
 local status: TextLabel
+local statusToken = 0
 
 local function isOwner(): boolean
 	return player:GetAttribute("IsOwner") == true
@@ -55,8 +64,16 @@ local function holdingOwnerSword(): boolean
 end
 
 local function showStatus(message: string, ok: boolean)
-	status.Text = (if ok then "✓  " else "✕  ") .. message
+	statusToken += 1
+	local token = statusToken
+	status.Text = message
 	status.TextColor3 = if ok then INK.ok else INK.fail
+	status.Visible = true
+	task.delay(2.5, function()
+		if token == statusToken then
+			status.Visible = false
+		end
+	end)
 end
 
 -- Asks the server to use an ability. Exposed for the smoke test. Returns
@@ -76,22 +93,45 @@ function AbilityController.use(id: string): boolean
 	return true
 end
 
-local function refreshRows()
-	local now = os.clock()
-	for id, row in rows do
-		local left = (readyAt[id] or 0) - now
-		if left > 0 then
-			row.button.Text = `{math.ceil(left)}s`
-			row.button.BackgroundColor3 = INK.waiting
-		else
-			row.button.Text = `USE  [{row.info.keyLabel}]`
-			row.button.BackgroundColor3 = INK.ready
-		end
+-- How big each button is on a screen this tall: big enough for a thumb on a
+-- phone, not huge on a monitor.
+function AbilityController.buttonSize(screenHeight: number): number
+	return math.clamp(math.floor(screenHeight * 0.1), 50, 76)
+end
+
+local function layout()
+	local camera = workspace.CurrentCamera
+	local height = if camera then camera.ViewportSize.Y else 720
+	local size = AbilityController.buttonSize(height)
+	local gap = math.floor(size * 0.14)
+	local rows = math.ceil(#ABILITIES.LIST / COLUMNS)
+	bar.Size =
+		UDim2.fromOffset(COLUMNS * size + (COLUMNS - 1) * gap, rows * size + (rows - 1) * gap)
+	for index, info in ABILITIES.LIST do
+		local slot = slots[info.id]
+		local column = (index - 1) % COLUMNS
+		local row = (index - 1) // COLUMNS
+		slot.button.Position = UDim2.fromOffset(column * (size + gap), row * (size + gap))
+		slot.button.Size = UDim2.fromOffset(size, size)
 	end
 end
 
+local function refresh()
+	bar.Visible = isOwner() and holdingOwnerSword()
+	local now = os.clock()
+	for id, slot in slots do
+		local left = (readyAt[id] or 0) - now
+		slot.cover.Visible = left > 0
+		slot.countdown.Text = if left > 0 then tostring(math.ceil(left)) else ""
+	end
+end
+
+function AbilityController.barVisible(): boolean
+	return bar.Visible
+end
+
 --------------------------------------------------------------------------------
--- The page
+-- The bar
 --------------------------------------------------------------------------------
 
 local function label(
@@ -110,7 +150,6 @@ local function label(
 	text.Font = font
 	text.TextScaled = true
 	text.TextColor3 = color
-	text.TextXAlignment = Enum.TextXAlignment.Left
 	text.Parent = parent
 	return text
 end
@@ -121,90 +160,112 @@ local function corner(parent: Instance, radius: number)
 	item.Parent = parent
 end
 
-local function buildPage()
-	local page = SettingsController.addPage("Abilities", "ABILITIES", isOwner)
+local function buildBar()
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "SwordArenaAbilities"
+	gui.ResetOnSpawn = false
+	gui.IgnoreGuiInset = true
+	gui.DisplayOrder = 3
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 
-	label(
-		"About",
-		page,
-		UDim2.fromOffset(20, 0),
-		UDim2.fromOffset(440, 18),
-		Enum.Font.Gotham,
-		INK.dim
-	).Text =
-		"Owner only. Hold the Owner Sword, then press the key or USE."
+	-- On the left, about the middle: under the kill feed and, on a phone,
+	-- above most of the thumbstick's corner. A button wins a tap over the
+	-- thumbstick anyway.
+	bar = Instance.new("Frame")
+	bar.Name = "Bar"
+	bar.AnchorPoint = Vector2.new(0, 0.5)
+	bar.Position = UDim2.fromScale(0.012, if HudController.TOUCH then 0.52 else 0.42)
+	bar.BackgroundTransparency = 1
+	bar.Visible = false
+	bar.Parent = gui
 
-	for index, info in ABILITIES.LIST do
-		local row = Instance.new("Frame")
-		row.Name = `Ability_{info.id}`
-		row.Position = UDim2.fromOffset(20, 24 + (index - 1) * 54)
-		row.Size = UDim2.fromOffset(440, 48)
-		row.BackgroundColor3 = INK.card
-		row.BorderSizePixel = 0
-		row.Parent = page
-		corner(row, 8)
+	for _, info in ABILITIES.LIST do
+		local b = Instance.new("TextButton")
+		b.Name = `Ability_{info.id}`
+		b.Text = ""
+		b.AutoButtonColor = true
+		b.BackgroundColor3 = INK.button
+		b.BackgroundTransparency = 0.12
+		b.BorderSizePixel = 0
+		b.Parent = bar
+		corner(b, 12)
+		local edge = Instance.new("UIStroke")
+		edge.Color = GOLD
+		edge.Thickness = 1.5
+		edge.Transparency = 0.25
+		edge.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		edge.Parent = b
 
 		local icon = label(
 			"Icon",
-			row,
-			UDim2.fromOffset(8, 8),
-			UDim2.fromOffset(32, 32),
+			b,
+			UDim2.fromScale(0.15, 0.08),
+			UDim2.fromScale(0.7, 0.56),
 			Enum.Font.GothamBold,
 			INK.text
 		)
-		icon.TextXAlignment = Enum.TextXAlignment.Center
 		icon.Text = info.icon
-		label(
+		local name = label(
 			"Name",
-			row,
-			UDim2.fromOffset(48, 5),
-			UDim2.fromOffset(250, 20),
+			b,
+			UDim2.fromScale(0.05, 0.68),
+			UDim2.fromScale(0.9, 0.24),
 			Enum.Font.GothamBold,
-			INK.text
-		).Text =
-			`{info.name}  ·  {info.cooldown}s`
-		label(
-			"Note",
-			row,
-			UDim2.fromOffset(48, 26),
-			UDim2.fromOffset(270, 16),
-			Enum.Font.Gotham,
 			INK.dim
-		).Text =
-			info.description
+		)
+		name.Text = info.name
+		-- The key, for a keyboard. A phone has no keys to show.
+		local key = label(
+			"Key",
+			b,
+			UDim2.fromScale(0.04, 0.03),
+			UDim2.fromScale(0.28, 0.24),
+			Enum.Font.GothamBold,
+			GOLD
+		)
+		key.Text = info.keyLabel
+		key.Visible = not HudController.TOUCH
 
-		local use = Instance.new("TextButton")
-		use.Name = "Use"
-		use.Position = UDim2.fromOffset(330, 8)
-		use.Size = UDim2.fromOffset(100, 32)
-		use.BackgroundColor3 = INK.ready
-		use.BorderSizePixel = 0
-		use.Font = Enum.Font.GothamBold
-		use.TextScaled = true
-		use.TextColor3 = INK.text
-		use.Parent = row
-		corner(use, 8)
-		local padding = Instance.new("UIPadding")
-		padding.PaddingTop = UDim.new(0, 6)
-		padding.PaddingBottom = UDim.new(0, 6)
-		padding.Parent = use
-		use.Activated:Connect(function()
+		local cover = Instance.new("Frame")
+		cover.Name = "Cooldown"
+		cover.BackgroundColor3 = Color3.new(0, 0, 0)
+		cover.BackgroundTransparency = 0.4
+		cover.Size = UDim2.fromScale(1, 1)
+		cover.Visible = false
+		cover.ZIndex = 5
+		cover.Parent = b
+		corner(cover, 12)
+		local countdown = label(
+			"Seconds",
+			cover,
+			UDim2.fromScale(0.15, 0.2),
+			UDim2.fromScale(0.7, 0.6),
+			Enum.Font.FredokaOne,
+			INK.text
+		)
+		countdown.ZIndex = 6
+
+		b.Activated:Connect(function()
 			AbilityController.use(info.id)
 		end)
 
-		rows[info.id] = { button = use, info = info }
+		slots[info.id] = { button = b, cover = cover, countdown = countdown, info = info }
 	end
 
 	status = label(
 		"Status",
-		page,
-		UDim2.fromOffset(20, 24 + #ABILITIES.LIST * 54 + 4),
-		UDim2.fromOffset(440, 18),
+		gui,
+		UDim2.fromScale(0.012, if HudController.TOUCH then 0.78 else 0.66),
+		UDim2.fromScale(0.3, 0.035),
 		Enum.Font.GothamBold,
-		INK.dim
+		INK.ok
 	)
-	status.Text = "Abilities never touch anyone on the spawn plaza."
-	refreshRows()
+	status.TextXAlignment = Enum.TextXAlignment.Left
+	status.TextStrokeTransparency = 0.4
+	status.Visible = false
+
+	layout()
+	gui.Parent = player:WaitForChild("PlayerGui")
 end
 
 --------------------------------------------------------------------------------
@@ -257,157 +318,176 @@ local function flash(at: Vector3, size: number, color: Color3, seconds: number)
 	fadeAway(ball, seconds, { Size = Vector3.new(size, size, size) })
 end
 
-local EFFECTS: { [string]: (data: { [string]: any }) -> () } = {}
-
-EFFECTS.Shockwave = function(data)
-	local at = data.at :: Vector3
-	local radius = data.radius :: number
-	local ground = at - Vector3.new(0, 2.6, 0)
-	burstRing(ground, radius, GOLD, 0.5)
-	burstRing(ground + Vector3.new(0, 0.2, 0), radius * 0.7, Color3.new(1, 1, 1), 0.4)
-	flash(at, 8, GOLD, 0.3)
-end
-
-EFFECTS.Blink = function(data)
-	local from, to = data.from :: Vector3, data.to :: Vector3
-	flash(from, 7, GOLD, 0.35)
-	flash(to, 7, Color3.new(1, 1, 1), 0.35)
-	local length = (to - from).Magnitude
-	if length > 0.5 then
-		local streak = effectPart(
-			"BlinkStreak",
-			Vector3.new(0.5, 0.5, length),
-			CFrame.lookAt((from + to) / 2, to),
-			GOLD
-		)
-		streak.Transparency = 0.3
-		fadeAway(streak, 0.35, { Size = Vector3.new(0.05, 0.05, length) })
-	end
-end
-
-EFFECTS.Lightning = function(data)
-	local at = data.at :: Vector3
-	-- A jagged bolt from the sky, in short straight pieces.
-	local points = {}
-	local top = at + Vector3.new(0, 60, 0)
-	for step = 0, 9 do
-		local t = step / 9
-		local jitter = if step == 0 or step == 9
-			then Vector3.zero
-			else Vector3.new(math.random() * 5 - 2.5, 0, math.random() * 5 - 2.5)
-		table.insert(points, top:Lerp(at, t) + jitter)
-	end
-	for index = 1, #points - 1 do
-		local a, b = points[index], points[index + 1]
-		local piece = effectPart(
-			"Bolt",
-			Vector3.new(0.45, 0.45, (b - a).Magnitude + 0.2),
-			CFrame.lookAt((a + b) / 2, b),
-			Color3.fromRGB(255, 250, 200)
-		)
-		fadeAway(piece, 0.3, {})
-	end
-	flash(at, 9, Color3.fromRGB(255, 245, 170), 0.3)
-end
-
-EFFECTS.Freeze = function(data)
-	local at = data.at :: Vector3
-	local radius = data.radius :: number
-	burstRing(at - Vector3.new(0, 2.6, 0), radius, Color3.fromRGB(150, 220, 255), 0.6)
-	flash(at, 10, Color3.fromRGB(200, 240, 255), 0.4)
-end
-
-EFFECTS.Shield = function(data)
-	local character = data.character
-	local seconds = data.seconds :: number
-	if typeof(character) ~= "Instance" then
-		return
-	end
+-- A golden halo spinning over a character's head for `seconds`.
+local function halo(character: Instance, seconds: number, color: Color3)
 	local head = character:FindFirstChild("Head")
 	if not head or not head:IsA("BasePart") then
 		return
 	end
-	-- A golden halo over the head for as long as the shield lasts.
-	local halo: { BasePart } = {}
+	local bars: { BasePart } = {}
 	local count = 14
-	for index = 1, count do
-		local bar = effectPart("Halo", Vector3.new(0.18, 0.18, 0.55), head.CFrame, GOLD)
-		bar:SetAttribute("Index", index)
-		table.insert(halo, bar)
+	for _ = 1, count do
+		table.insert(bars, effectPart("Halo", Vector3.new(0.18, 0.18, 0.55), head.CFrame, color))
 	end
 	local started = os.clock()
 	local connection: RBXScriptConnection
 	connection = RunService.Heartbeat:Connect(function()
-		local alive = os.clock() - started < seconds and head.Parent ~= nil
-		if not alive then
+		if os.clock() - started >= seconds or head.Parent == nil then
 			connection:Disconnect()
-			for _, bar in halo do
-				bar:Destroy()
+			for _, piece in bars do
+				piece:Destroy()
 			end
 			return
 		end
 		local center = head.Position + Vector3.new(0, 1.6, 0)
 		local spin = (os.clock() - started) * 2
-		for index, bar in halo do
+		for index, piece in bars do
 			local a = index / count * math.pi * 2 + spin
 			local here = center + Vector3.new(math.cos(a) * 1.1, 0, math.sin(a) * 1.1)
 			local ahead = center + Vector3.new(math.cos(a + 0.3) * 1.1, 0, math.sin(a + 0.3) * 1.1)
-			bar.CFrame = CFrame.lookAt(here, ahead)
+			piece.CFrame = CFrame.lookAt(here, ahead)
 		end
 	end)
-	flash(head.Position, 6, GOLD, 0.4)
 end
 
-EFFECTS.Meteor = function(data)
-	local at = data.at :: Vector3
-	local fall = data.fall :: number
-	local radius = data.radius :: number
+local EFFECTS: { [string]: (data: { [string]: any }) -> () } = {}
 
-	-- A red warning circle where it will land.
-	local warning = effectPart(
-		"MeteorWarning",
-		Vector3.new(0.1, radius * 2, radius * 2),
-		CFrame.new(at + Vector3.new(0, 0.1, 0)) * CFrame.Angles(0, 0, math.rad(90)),
-		Color3.fromRGB(255, 60, 40)
-	)
-	warning.Shape = Enum.PartType.Cylinder
-	warning.Material = Enum.Material.SmoothPlastic
-	warning.Transparency = 0.55
-
-	-- The meteor, dropping from the sky.
-	local rock = effectPart(
-		"Meteor",
-		Vector3.new(4, 4, 4),
-		CFrame.new(at + Vector3.new(14, 70, 10)),
-		Color3.fromRGB(255, 120, 40)
-	)
-	rock.Shape = Enum.PartType.Ball
-	if SettingsController.get("effects") then
-		local fire = Instance.new("ParticleEmitter")
-		fire.Texture = "rbxasset://textures/particles/fire_main.dds"
-		fire.Rate = 60
-		fire.Lifetime = NumberRange.new(0.3, 0.6)
-		fire.Speed = NumberRange.new(1, 3)
-		fire.Size = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 2.5),
-			NumberSequenceKeypoint.new(1, 0.5),
-		})
-		fire.Color = ColorSequence.new(Color3.fromRGB(255, 200, 80), Color3.fromRGB(220, 50, 20))
-		fire.LightEmission = 0.9
-		fire.Parent = rock
+EFFECTS.Judgement = function(data)
+	local spots = data.spots
+	if typeof(spots) ~= "table" then
+		return
 	end
-	TweenService:Create(
-		rock,
-		TweenInfo.new(fall, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
-		{ CFrame = CFrame.new(at) }
-	):Play()
+	for _, spot in spots :: { Vector3 } do
+		-- A column of light slamming down, then a burst where it lands.
+		local pillar = effectPart(
+			"JudgementPillar",
+			Vector3.new(80, 5, 5),
+			CFrame.new(spot + Vector3.new(0, 38, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+			GOLD
+		)
+		pillar.Shape = Enum.PartType.Cylinder
+		pillar.Transparency = 0.15
+		fadeAway(pillar, 0.7, { Size = Vector3.new(80, 0.5, 0.5) })
+		flash(spot, 12, Color3.fromRGB(255, 250, 220), 0.5)
+		burstRing(spot - Vector3.new(0, 2.6, 0), 9, GOLD, 0.6)
+	end
+end
 
-	task.delay(fall, function()
-		rock:Destroy()
-		warning:Destroy()
-		flash(at, radius * 2, Color3.fromRGB(255, 140, 50), 0.5)
-		burstRing(at + Vector3.new(0, 0.2, 0), radius * 1.3, Color3.fromRGB(255, 90, 40), 0.6)
+EFFECTS.BlackHole = function(data)
+	local at = data.at :: Vector3
+	local seconds = data.seconds :: number
+	local radius = data.radius :: number
+	local core =
+		effectPart("BlackHoleCore", Vector3.new(1, 1, 1), CFrame.new(at), Color3.new(0, 0, 0))
+	core.Shape = Enum.PartType.Ball
+	core.Material = Enum.Material.SmoothPlastic
+	TweenService:Create(core, TweenInfo.new(0.4), { Size = Vector3.new(7, 7, 7) }):Play()
+
+	-- Two rings swirling round it, opposite ways.
+	local rings: { { part: Part, tilt: CFrame, speed: number } } = {}
+	for index, ringRadius in { radius * 0.9, radius * 0.6 } do
+		for step = 1, 18 do
+			local piece = effectPart(
+				"BlackHoleRing",
+				Vector3.new(0.3, 0.3, ringRadius * 0.35),
+				CFrame.new(at),
+				if index == 1 then Color3.fromRGB(150, 70, 255) else Color3.fromRGB(255, 80, 210)
+			)
+			table.insert(rings, {
+				part = piece,
+				tilt = CFrame.Angles(
+					math.rad(if index == 1 then 14 else -20),
+					step / 18 * math.pi * 2,
+					0
+				) * CFrame.new(ringRadius, 0, 0),
+				speed = if index == 1 then 3 else -4.5,
+			})
+		end
+	end
+	local started = os.clock()
+	local connection: RBXScriptConnection
+	connection = RunService.Heartbeat:Connect(function()
+		local t = os.clock() - started
+		if t >= seconds then
+			connection:Disconnect()
+			for _, ring in rings do
+				ring.part:Destroy()
+			end
+			core:Destroy()
+			flash(at, radius * 2.4, Color3.fromRGB(190, 120, 255), 0.5)
+			burstRing(at, radius * 2, Color3.fromRGB(150, 70, 255), 0.6)
+			return
+		end
+		for _, ring in rings do
+			ring.part.CFrame = CFrame.new(at) * CFrame.Angles(0, t * ring.speed, 0) * ring.tilt
+		end
 	end)
+end
+
+EFFECTS.TimeStop = function(data)
+	local at = data.at :: Vector3
+	local seconds = data.seconds :: number
+	flash(at, 60, Color3.fromRGB(200, 220, 255), 0.8)
+	-- The world goes grey while time is stopped, then the colour comes back.
+	local grey = Instance.new("ColorCorrectionEffect")
+	grey.Name = "TimeStop"
+	grey.Saturation = -1
+	grey.Contrast = 0.15
+	grey.TintColor = Color3.fromRGB(220, 230, 255)
+	grey.Parent = Lighting
+	task.delay(seconds, function()
+		TweenService:Create(grey, TweenInfo.new(0.5), { Saturation = 0, Contrast = 0 }):Play()
+		task.delay(0.55, function()
+			grey:Destroy()
+		end)
+	end)
+end
+
+EFFECTS.Inferno = function(data)
+	local from = data.from :: Vector3
+	local direction = data.direction :: Vector3
+	local range = data.range :: number
+	local angle = math.rad(data.angle :: number)
+	-- Bursts of fire spreading out across the cone, nearest first.
+	for step = 1, 6 do
+		local distance = range * step / 6
+		local width = math.tan(angle) * distance
+		for _, side in { -1, 0, 1 } do
+			local across = Vector3.new(-direction.Z, 0, direction.X) * side * width * 0.6
+			local spot = from + direction * distance + across
+			task.delay(step * 0.04, function()
+				flash(spot, 4 + distance * 0.18, Color3.fromRGB(255, 120 + step * 15, 40), 0.45)
+			end)
+		end
+	end
+end
+
+EFFECTS.Assassinate = function(data)
+	local from, to, target = data.from :: Vector3, data.to :: Vector3, data.target :: Vector3
+	flash(from, 6, Color3.fromRGB(140, 60, 220), 0.3)
+	flash(to, 6, Color3.fromRGB(140, 60, 220), 0.3)
+	-- A slash across the victim.
+	local cut = effectPart(
+		"AssassinateSlash",
+		Vector3.new(0.3, 7, 0.3),
+		CFrame.new(target) * CFrame.Angles(0, 0, math.rad(45)),
+		Color3.fromRGB(255, 230, 255)
+	)
+	fadeAway(cut, 0.35, { Size = Vector3.new(0.05, 9, 0.05) })
+end
+
+EFFECTS.Ascension = function(data)
+	local character = data.character
+	local seconds = data.seconds :: number
+	if typeof(character) ~= "Instance" then
+		return
+	end
+	halo(character, seconds, GOLD)
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if root and root:IsA("BasePart") then
+		flash(root.Position, 14, GOLD, 0.5)
+		burstRing(root.Position - Vector3.new(0, 2.6, 0), 14, GOLD, 0.6)
+	end
 end
 
 -- Draws one ability's effect. Exposed for the smoke test.
@@ -426,7 +506,7 @@ function AbilityController.init()
 	useAbility = Remotes.get("UseAbility")
 	abilityReply = Remotes.get("AbilityReply")
 	abilityEffect = Remotes.get("AbilityEffect")
-	buildPage()
+	buildBar()
 end
 
 function AbilityController.start()
@@ -436,13 +516,13 @@ function AbilityController.start()
 				readyAt[id] = os.clock() + cooldown
 			end
 			showStatus(message, ok)
-			refreshRows()
+			refresh()
 		end
 	)
 
 	abilityEffect.OnClientEvent:Connect(AbilityController.drawEffect)
 
-	-- The keys, for using abilities mid-fight without opening the panel.
+	-- The keys, for using abilities mid-fight on a keyboard.
 	UserInputService.InputBegan:Connect(function(input: InputObject, typing: boolean)
 		if typing or not isOwner() then
 			return
@@ -455,13 +535,16 @@ function AbilityController.start()
 		end
 	end)
 
-	-- The page appears once the server marks this player as the owner.
-	player:GetAttributeChangedSignal("IsOwner"):Connect(SettingsController.refreshPages)
+	-- Resize the buttons if the screen changes (a phone turning, say).
+	local camera = workspace.CurrentCamera
+	if camera then
+		camera:GetPropertyChangedSignal("ViewportSize"):Connect(layout)
+	end
 
 	task.spawn(function()
 		while true do
-			task.wait(0.25)
-			refreshRows()
+			task.wait(0.2)
+			refresh()
 		end
 	end)
 end

@@ -928,22 +928,32 @@ elseif runClient then
 		abilityController.start()
 	end)
 
-	step("the ABILITIES page sits under SETTINGS, for the owner", function()
-		local bar = settingsPanel:FindFirstChild("PageBar")
-		local abilitiesTab = bar:FindFirstChild("PageTab_Abilities")
-		assert(abilitiesTab and abilitiesTab.Visible, "no ABILITIES tab for the owner")
-		settings.setOpen(true)
-		abilitiesTab.Activated:Fire()
-		local abilityPage = settingsPanel:FindFirstChild("Page_Abilities")
-		assert(abilityPage.Visible and not settingsPanel:FindFirstChild("Page_General").Visible, "the page did not switch")
-		local rowsFound = 0
-		for _, child in abilityPage:GetChildren() do
-			if child.Name:match("^Ability_") then rowsFound += 1 end
+	local abilityGui = playerGui:FindFirstChild("SwordArenaAbilities")
+	local abilityBar = abilityGui and abilityGui:FindFirstChild("Bar")
+
+	step("the ability bar: on the left, six buttons, hidden until the Owner Sword is out", function()
+		assert(abilityBar, "no ability bar")
+		local buttons = 0
+		for _, child in abilityBar:GetChildren() do
+			if child.Name:match("^Ability_") then buttons += 1 end
 		end
-		assert(rowsFound >= 5, `{rowsFound} abilities listed`)
+		assert(buttons == 6, `{buttons} ability buttons`)
+		assert(abilityBar.Position.X.Scale < 0.1, "the bar is not on the left")
+		taskLib.wait(0.3)
+		assert(not abilityBar.Visible, "the bar shows while holding a normal sword")
+		tool:SetAttribute("SwordId", "Owner")
+		taskLib.wait(0.3)
+		assert(abilityBar.Visible, "the bar does not show with the Owner Sword out")
 	end)
 
-	step("abilities: nothing is sent without the Owner Sword; USE and the keys send it", function()
+	step("ability buttons are big enough to tap on a phone", function()
+		for _, height in { 320, 390, 430 } do
+			assert(abilityController.buttonSize(height) >= 48, `buttons too small on a {height}px-tall screen`)
+		end
+		assert(abilityController.buttonSize(1080) <= 80, "buttons are huge on a monitor")
+	end)
+
+	step("abilities: the buttons and keys send them; typing does not", function()
 		local function used()
 			local list = {}
 			for _, call in firedToServer do
@@ -951,45 +961,46 @@ elseif runClient then
 			end
 			return list
 		end
-		local abilityPage = settingsPanel:FindFirstChild("Page_Abilities")
 		local before = #used()
-		abilityPage:FindFirstChild("Ability_Shockwave"):FindFirstChild("Use").Activated:Fire()
-		assert(#used() == before, "used an ability while holding a normal sword")
-		assert(abilityPage:FindFirstChild("Status").Text:find("Hold the Owner Sword"), "no hint about the Owner Sword")
-
-		tool:SetAttribute("SwordId", "Owner")
-		abilityPage:FindFirstChild("Ability_Shockwave"):FindFirstChild("Use").Activated:Fire()
+		abilityBar:FindFirstChild("Ability_Judgement").Activated:Fire()
 		local list = used()
-		assert(#list == before + 1 and list[#list] == "Shockwave", "USE did not send Shockwave")
+		assert(#list == before + 1 and list[#list] == "Judgement", "the Judgement button did not send it")
 
 		local input = game:GetService("UserInputService")
 		input.InputBegan:Fire({ KeyCode = roblox.Enum.KeyCode.X, UserInputType = roblox.Enum.UserInputType.Keyboard }, false)
 		list = used()
-		assert(list[#list] == "Blink", "the X key did not send Blink")
+		assert(list[#list] == "BlackHole", "the X key did not send Black Hole")
 		input.InputBegan:Fire({ KeyCode = roblox.Enum.KeyCode.C, UserInputType = roblox.Enum.UserInputType.Keyboard }, true)
 		assert(#used() == #list, "a key typed into a text box used an ability")
 
-		remotesFolder:FindFirstChild("AbilityReply").OnClientEvent:Fire("Shockwave", true, "Shockwave hit 1.", 6)
+		remotesFolder:FindFirstChild("AbilityReply").OnClientEvent:Fire("Judgement", true, "Judgement struck 1!", 15)
 		taskLib.wait(0.3)
-		local text = abilityPage:FindFirstChild("Ability_Shockwave"):FindFirstChild("Use").Text
-		assert(text:find("s$"), `the cooldown is not shown: "{text}"`)
+		local cover = abilityBar:FindFirstChild("Ability_Judgement"):FindFirstChild("Cooldown")
+		assert(cover.Visible and cover:FindFirstChild("Seconds").Text ~= "", "the cooldown is not shown")
+
 		tool:SetAttribute("SwordId", "Regular")
+		local count = #used()
+		abilityBar:FindFirstChild("Ability_Inferno").Activated:Fire()
+		assert(#used() == count, "an ability was sent without the Owner Sword")
 	end)
 
 	step("every ability's effect draws without an error", function()
-		local friend = workspace:FindFirstChild("FriendCharacter")
+		local spot = roblox.Vector3.new(0, 505, 60)
+		-- Lune keeps no Position until one is set.
+		root.CFrame = roblox.CFrame.new(spot)
+		root.Position = spot
 		for id, data in {
-			Shockwave = { at = roblox.Vector3.new(0, 505, 60), radius = 22 },
-			Blink = { from = roblox.Vector3.new(0, 505, 60), to = roblox.Vector3.new(0, 505, 85) },
-			Lightning = { at = roblox.Vector3.new(0, 505, 80) },
-			Freeze = { at = roblox.Vector3.new(0, 505, 60), radius = 24 },
-			Shield = { character = character, seconds = 0.2 },
-			Meteor = { at = roblox.Vector3.new(0, 502, 90), fall = 0.1, radius = 12 },
+			Judgement = { spots = { spot, spot + roblox.Vector3.new(10, 0, 0) } },
+			BlackHole = { at = spot, seconds = 0.2, radius = 10 },
+			TimeStop = { at = spot, seconds = 0.2 },
+			Inferno = { from = spot, direction = roblox.Vector3.new(0, 0, 1), range = 40, angle = 35 },
+			Assassinate = { from = spot, to = spot + roblox.Vector3.new(0, 0, 20), target = spot + roblox.Vector3.new(0, 0, 23) },
+			Ascension = { character = character, seconds = 0.2 },
 		} do
 			abilityController.drawEffect(id, data)
 		end
-		taskLib.wait(0.3)
-		assert(friend == nil or friend.Parent ~= nil, "drawing effects broke the world")
+		taskLib.wait(0.8)
+		assert(not game:GetService("Lighting"):FindFirstChild("TimeStop"), "Time Stop left the world grey")
 	end)
 
 	step("the shop: every sword with a 3D icon, and no see-through box behind any", function()
@@ -1657,11 +1668,15 @@ if not runClient and not runBoot and workspace:FindFirstChild("Arena") then
 	local byId = {}
 	for _, st in Config.SWORDS do byId[st.id] = st end
 
-	step("every sword hits the same; Galaxy and Time only reach a little further", function()
+	step("every sword but the owner's: half health a hit, a double tap kills", function()
 		local regular = byId.Regular
 		local regularFront = regular.hitboxReach + regular.hitboxSize.Z / 2
 		for _, st in Config.SWORDS do
-			assert(st.slashDamage == regular.slashDamage and st.lungeDamage == regular.lungeDamage, `{st.id} damage differs`)
+			if st.ownerOnly then
+				assert(st.slashDamage >= 100, "the Owner Sword does not kill in one hit")
+			else
+				assert(st.slashDamage == 50 and st.lungeDamage == 100, `{st.id} does {st.slashDamage}/{st.lungeDamage}`)
+			end
 			assert(st.slashCooldown == regular.slashCooldown and st.lungeCooldown == regular.lungeCooldown, `{st.id} cooldown differs`)
 			assert(st.burnDamagePerSecond == nil and st.lifesteal == nil, `{st.id} has a special effect`)
 			local front = st.hitboxReach + st.hitboxSize.Z / 2
@@ -1832,16 +1847,16 @@ if not runClient and not runBoot and workspace:FindFirstChild("Arena") then
 	step("abilities: only the owner, and only holding the Owner Sword", function()
 		clearField()
 		face(heroRoot, heroStart, V3.new(0, 0, 1))
-		local ok, msg = abilities.use(foe, "Shockwave")
+		local ok, msg = abilities.use(foe, "Judgement")
 		assert(not ok and msg:find("Only the owner"), `stranger: {msg}`)
-		ok, msg = abilities.use(hero, "Shockwave")
+		ok, msg = abilities.use(hero, "Judgement")
 		assert(not ok and msg:find("Hold the Owner Sword"), `without the sword: {msg}`)
 		remotes:FindFirstChild("RequestSword").OnServerEvent:Fire(hero, "Owner")
 		local tool = hero:FindFirstChildOfClass("Backpack"):FindFirstChild("Sword")
 		tool.Parent = heroChar
 		assert(not (abilities.use(hero, "Nonsense")), "an unknown ability went off")
 		assert(not (abilities.use(hero, 123)), "a number went off as an ability")
-		assert(#A.LIST >= 5, "fewer than five abilities")
+		assert(#A.LIST == 6, "there should be six abilities")
 		local seen = {}
 		for _, info in A.LIST do
 			assert(not seen[info.id] and not seen[info.keyLabel], `{info.id} repeats an id or key`)
@@ -1849,77 +1864,89 @@ if not runClient and not runBoot and workspace:FindFirstChild("Arena") then
 		end
 	end)
 
-	step("Shockwave hurts and throws nearby enemies, then cools down", function()
-		face(foeRoot, heroStart + V3.new(0, 0, 6), V3.new(0, 0, 1))
+	local function revive()
 		foeHum.Health = 100
-		local ok, msg = abilities.use(hero, "Shockwave")
-		assert(ok, msg)
-		assert(foeHum.Health == 100 - A.SHOCKWAVE_DAMAGE, `foe health {foeHum.Health}`)
-		assert(foeRoot:FindFirstChild("AbilityPush"), "the foe was not thrown")
-		local again, wait = abilities.use(hero, "Shockwave")
-		assert(not again and wait:find("ready in"), "no cooldown")
-	end)
+	end
 
-	step("Lightning strikes the nearest enemy, but never one on the plaza", function()
+	step("Judgement kills every enemy in range, never one on the plaza; the kill is the owner's", function()
 		place(foeRoot, arenaService.spawnCFrame().Position)
-		local ok, msg = abilities.use(hero, "Lightning")
+		local ok, msg = abilities.use(hero, "Judgement")
 		assert(not ok and msg:find("Nobody"), `struck someone on the plaza: {msg}`)
-		assert(abilities.cooldownLeft(hero, "Lightning") == 0, "a miss used up the cooldown")
-		face(foeRoot, heroStart + V3.new(0, 0, 20), V3.new(0, 0, 1))
-		local before = foeHum.Health
-		ok, msg = abilities.use(hero, "Lightning")
+		assert(abilities.cooldownLeft(hero, "Judgement") == 0, "a miss used up the cooldown")
+
+		revive()
+		face(foeRoot, heroStart + V3.new(20, 0, 20), V3.new(0, 0, 1))
+		time.setTotal(foe, 400)
+		local before = time.totalFor(hero)
+		ok, msg = abilities.use(hero, "Judgement")
 		assert(ok, msg)
-		assert(foeHum.Health == before - A.LIGHTNING_DAMAGE, `foe health {foeHum.Health}`)
+		assert(foeHum.Health <= 0, "Judgement did not kill")
+		foeHum.Died:Fire()
+		assert(time.totalFor(hero) == before + 400, `the owner got {time.totalFor(hero) - before}`)
+		local again, wait = abilities.use(hero, "Judgement")
+		assert(not again and wait:find("ready in"), "no cooldown")
+		foe.CharacterAdded:Fire(foeChar)
+		dropShield(foeChar)
 	end)
 
-	step("Freeze stops nearby enemies, then lets them go", function()
-		face(foeRoot, heroStart + V3.new(0, 0, 5), V3.new(0, 0, 1))
-		local ok, msg = abilities.use(hero, "Freeze")
+	step("Inferno kills what is in front and spares what is behind", function()
+		revive()
+		local bystander, bystanderChar, bystanderRoot, bystanderHum = makePlayer("Bystander", 97531)
+		players.PlayerAdded:Fire(bystander)
+		dropShield(bystanderChar)
+		face(foeRoot, heroStart + V3.new(0, 0, 15), V3.new(0, 0, 1))
+		face(bystanderRoot, heroStart + V3.new(0, 0, -15), V3.new(0, 0, 1))
+		local ok, msg = abilities.use(hero, "Inferno")
 		assert(ok, msg)
-		assert(foeHum.WalkSpeed == 0 and foeChar:FindFirstChild("Frozen"), "the foe is not frozen")
-		taskLib.wait(A.FREEZE_SECONDS + 0.2)
+		assert(foeHum.Health <= 0, "the fire did not kill what was in front")
+		assert(bystanderHum.Health == 100, "the fire burned what was behind")
+		place(bystanderRoot, arenaService.spawnCFrame().Position)
+	end)
+
+	step("Assassinate appears behind the nearest enemy and kills them", function()
+		revive()
+		face(foeRoot, heroStart + V3.new(30, 0, 40), V3.new(0, 0, 1))
+		local ok, msg = abilities.use(hero, "Assassinate")
+		assert(ok, msg)
+		local gap = (heroRoot.CFrame.Position - foeRoot.CFrame.Position).Magnitude
+		assert(gap < 5, `the owner is {gap} studs from the victim`)
+		assert(foeHum.Health <= 0, "the victim survived")
+	end)
+
+	step("Black Hole drags enemies in, then crushes the ones at its heart", function()
+		revive()
+		face(heroRoot, heroStart, V3.new(0, 0, 1))
+		face(foeRoot, heroStart + V3.new(0, 0, A.BLACK_HOLE_DISTANCE), V3.new(0, 0, 1))
+		local ok, msg = abilities.use(hero, "BlackHole")
+		assert(ok, msg)
+		taskLib.wait(0.2)
+		assert(foeRoot:FindFirstChild("AbilityPush"), "the foe is not being pulled")
+		assert(foeHum.Health > 0, "the black hole killed before it closed")
+		taskLib.wait(A.BLACK_HOLE_SECONDS + 0.3)
+		assert(not foeRoot:FindFirstChild("AbilityPush"), "the pull never let go")
+		assert(foeHum.Health <= 0, "the black hole did not crush the foe")
+	end)
+
+	step("Time Stop freezes enemies anywhere on the map, then lets them go", function()
+		revive()
+		face(foeRoot, V3.new(0, floorY + 3, -140), V3.new(0, 0, 1)) -- the far side of the map
+		local ok, msg = abilities.use(hero, "TimeStop")
+		assert(ok, msg)
+		assert(foeHum.WalkSpeed == 0 and foeChar:FindFirstChild("Frozen"), "the far foe is not frozen")
+		taskLib.wait(A.TIME_STOP_SECONDS + 0.2)
 		assert(foeHum.WalkSpeed == 16 and not foeChar:FindFirstChild("Frozen"), "the foe stayed frozen")
 	end)
 
-	step("Divine Shield heals to full and lasts through your own swings", function()
+	step("Ascension: full health, untouchable, twice as fast, kept through swings", function()
+		pcall(function() (heroHum :: any).WalkSpeed = 16 end)
 		heroHum.Health = 30
-		local ok, msg = abilities.use(hero, "Shield")
+		local ok, msg = abilities.use(hero, "Ascension")
 		assert(ok, msg)
 		assert(heroHum.Health == heroHum.MaxHealth, "not healed")
-		assert(heroChar:FindFirstChild("DivineShield"), "no shield")
+		assert(heroChar:FindFirstChild("DivineShield"), "not untouchable")
+		assert(heroHum.WalkSpeed == 16 * A.ASCENSION_SPEED, `walk speed {heroHum.WalkSpeed}`)
 		remotes:FindFirstChild("RequestSwing").OnServerEvent:Fire(hero, "Slash")
 		assert(heroChar:FindFirstChild("DivineShield"), "swinging took the shield away")
-	end)
-
-	step("Blink jumps you forward; Meteor lands ahead and hurts", function()
-		local before = heroRoot.CFrame.Position
-		local ok, msg = abilities.use(hero, "Blink")
-		assert(ok, msg)
-		local after = heroRoot.CFrame.Position
-		assert((after - before).Magnitude > A.BLINK_DISTANCE - 1, `moved {(after - before).Magnitude}`)
-		assert(after.Z > before.Z, "blinked the wrong way")
-
-		face(foeRoot, after + V3.new(0, 0, A.METEOR_DISTANCE), V3.new(0, 0, 1))
-		local health = foeHum.Health
-		ok, msg = abilities.use(hero, "Meteor")
-		assert(ok, msg)
-		assert(foeHum.Health == health, "the meteor hit before it landed")
-		taskLib.wait(A.METEOR_FALL + 0.2)
-		assert(foeHum.Health == health - A.METEOR_DAMAGE, `foe health {foeHum.Health}`)
-	end)
-
-	step("a kill from an ability is the owner's: they take the time", function()
-		face(foeRoot, heroRoot.CFrame.Position + V3.new(0, 0, 10), V3.new(0, 0, 1))
-		time.setTotal(foe, 400)
-		local before = time.totalFor(hero)
-		foeHum.Health = 20
-		taskLib.wait(A.LIST[3].cooldown + 0.1) -- Lightning's cooldown
-		local ok, msg = abilities.use(hero, "Lightning")
-		assert(ok, msg)
-		assert(foeHum.Health <= 0, "the strike did not kill")
-		foeHum.Died:Fire()
-		assert(time.totalFor(hero) == before + 400, `the owner got {time.totalFor(hero) - before}`)
-		foeHum.Health = 100
 	end)
 
 	-- Ring Spawn --------------------------------------------------------------
@@ -2162,6 +2189,27 @@ if not runClient and not runBoot and workspace:FindFirstChild("Arena") then
 		local entry = lastFeed()
 		assert(entry and entry.stolen == 1234 and entry.killer == "Raider", "kill feed has no loot")
 		print(`  info  Raider took 1,234; Saver kept {time.bankFor(saver)} in the bank`)
+	end)
+
+	step("a slash takes half your health, a second kills; a double tap kills at once", function()
+		local target, targetChar, targetRoot, targetHum = makePlayer("Duelist", 86420)
+		players.PlayerAdded:Fire(target)
+		dropShield(targetChar)
+		place(targetRoot, spot + V3.new(0, 3, -3))
+		local swing = remotes:FindFirstChild("RequestSwing").OnServerEvent
+		taskLib.wait(1.2) -- let the raider's heavy strike cool down too
+		overlapResult = { targetRoot }
+		swing:Fire(raider, "Slash")
+		assert(targetHum.Health == 50, `one slash left {targetHum.Health}`)
+		taskLib.wait(0.6)
+		swing:Fire(raider, "Slash")
+		assert(targetHum.Health <= 0, `two slashes left {targetHum.Health}`)
+		targetHum.Health = 100
+		taskLib.wait(1.2)
+		swing:Fire(raider, "Lunge")
+		overlapResult = {}
+		assert(targetHum.Health <= 0, `a double tap left {targetHum.Health}`)
+		place(targetRoot, arenaService.spawnCFrame().Position)
 	end)
 
 	step("dying with nobody to blame still loses the time you carry", function()

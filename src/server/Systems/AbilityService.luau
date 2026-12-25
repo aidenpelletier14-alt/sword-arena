@@ -1,6 +1,7 @@
 --!strict
--- The Owner Sword's six abilities: Shockwave, Blink, Lightning, Freeze, Divine
--- Shield and Meteor.
+-- The Owner Sword's six abilities: Judgement, Black Hole, Time Stop, Inferno,
+-- Assassinate and Ascension. They are meant to be overpowered: they belong to
+-- the owner alone.
 --
 -- Only the owner can use them, and only while holding the Owner Sword. Both
 -- are checked here on every use, with each ability's cooldown; the client
@@ -8,7 +9,7 @@
 -- spawn protection, is ever touched. Damage goes through SwordService, so a
 -- kill from an ability is the owner's kill like any other.
 --
--- The server does what matters -- damage, knockback, freezing, teleporting --
+-- The server does what matters -- damage, pulling, freezing, teleporting --
 -- and tells every client to draw the effect (AbilityController), so the
 -- visuals are smooth on every screen.
 
@@ -99,26 +100,6 @@ local function facing(rig: Rig): Vector3
 	return flat.Unit
 end
 
--- Throws a character for a moment. A character's physics run on its own
--- player's machine, so the push is a LinearVelocity placed in it, which that
--- machine obeys, rather than a velocity set here that it would ignore.
-local function push(rig: Rig, velocity: Vector3, seconds: number)
-	local attachment = Instance.new("Attachment")
-	attachment.Name = "AbilityPush"
-	attachment.Parent = rig.root
-	local mover = Instance.new("LinearVelocity")
-	mover.Name = "AbilityPush"
-	mover.Attachment0 = attachment
-	mover.RelativeTo = Enum.ActuatorRelativeTo.World
-	mover.MaxForce = 1e6
-	mover.VectorVelocity = velocity
-	mover.Parent = rig.root
-	task.delay(seconds, function()
-		mover:Destroy()
-		attachment:Destroy()
-	end)
-end
-
 -- Pulls a point back toward the middle until it is inside the dome.
 local function keepInside(from: Vector3, to: Vector3): Vector3
 	local point = to
@@ -143,51 +124,79 @@ type Ability = (owner: Player, rig: Rig) -> (boolean, string)
 
 local RUN: { [string]: Ability } = {}
 
-RUN.Shockwave = function(owner, rig)
-	local origin = rig.root.Position
-	local hit = 0
-	for _, target in targetsNear(owner, origin, ABILITIES.SHOCKWAVE_RADIUS) do
-		if SwordService.dealDamage(owner, target.player, ABILITIES.SHOCKWAVE_DAMAGE, "Lunge") then
-			hit += 1
-		end
-		local away = target.rig.root.Position - origin
-		away = Vector3.new(away.X, 0, away.Z)
-		local direction = if away.Magnitude > 0.1 then away.Unit else facing(rig)
-		push(target.rig, direction * 75 + Vector3.new(0, 38, 0), 0.25)
-	end
-	effect("Shockwave", { at = origin, radius = ABILITIES.SHOCKWAVE_RADIUS })
-	return true, if hit > 0 then `Shockwave hit {hit}.` else "Shockwave!"
+local function flatten(v: Vector3): Vector3
+	return Vector3.new(v.X, 0, v.Z)
 end
 
-RUN.Blink = function(owner, rig)
+local function kill(owner: Player, victim: Player, kind: "Slash" | "Lunge")
+	SwordService.dealDamage(owner, victim, ABILITIES.KILL_DAMAGE, kind)
+end
+
+-- Pillars of light on every enemy in range: all of them die.
+RUN.Judgement = function(owner, rig)
+	local targets = targetsNear(owner, rig.root.Position, ABILITIES.JUDGEMENT_RANGE)
+	if #targets == 0 then
+		return false, "Nobody within 60 studs."
+	end
+	local spots: { Vector3 } = {}
+	for _, target in targets do
+		table.insert(spots, target.rig.root.Position)
+		kill(owner, target.player, "Lunge")
+	end
+	effect("Judgement", { spots = spots })
+	return true, `Judgement struck {#targets}!`
+end
+
+-- A black hole ahead: everyone near it is dragged in for a few seconds, then
+-- whoever is at its heart is crushed.
+RUN.BlackHole = function(owner, rig)
 	local from = rig.root.Position
-	local direction = facing(rig)
-	local distance = ABILITIES.BLINK_DISTANCE
+	local center = keepInside(from, from + facing(rig) * ABILITIES.BLACK_HOLE_DISTANCE)
+	local seconds = ABILITIES.BLACK_HOLE_SECONDS
+	effect(
+		"BlackHole",
+		{ at = center, seconds = seconds, radius = ABILITIES.BLACK_HOLE_KILL_RADIUS }
+	)
 
-	-- Stop short of anything solid in the way.
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = { rig.character }
-	params.RespectCanCollide = true
-	local hit = workspace:Raycast(from, direction * distance, params)
-	if hit then
-		distance = math.max(0, hit.Distance - 2.5)
-	end
-
-	local to = keepInside(from, from + direction * distance)
-	rig.character:PivotTo(CFrame.lookAt(to, to + direction))
-	effect("Blink", { from = from, to = to })
-	return true, "Blink!"
-end
-
-RUN.Lightning = function(owner, rig)
-	local target = targetsNear(owner, rig.root.Position, ABILITIES.LIGHTNING_RANGE)[1]
-	if not target then
-		return false, "Nobody to strike within 60 studs."
-	end
-	SwordService.dealDamage(owner, target.player, ABILITIES.LIGHTNING_DAMAGE, "Slash")
-	effect("Lightning", { at = target.rig.root.Position })
-	return true, `Struck {target.player.DisplayName}!`
+	task.spawn(function()
+		type Pull = { attachment: Attachment, mover: LinearVelocity }
+		local pulls: { [Player]: Pull } = {}
+		local untilAt = os.clock() + seconds
+		while os.clock() < untilAt do
+			for _, target in targetsNear(owner, center, ABILITIES.BLACK_HOLE_PULL_RADIUS) do
+				local existing = pulls[target.player]
+				local pull: Pull
+				if existing and existing.mover.Parent ~= nil then
+					pull = existing
+				else
+					local attachment = Instance.new("Attachment")
+					attachment.Name = "AbilityPush"
+					attachment.Parent = target.rig.root
+					local mover = Instance.new("LinearVelocity")
+					mover.Name = "AbilityPush"
+					mover.Attachment0 = attachment
+					mover.RelativeTo = Enum.ActuatorRelativeTo.World
+					mover.MaxForce = 1e6
+					mover.Parent = target.rig.root
+					pull = { attachment = attachment, mover = mover }
+					pulls[target.player] = pull
+				end
+				local toward = center - target.rig.root.Position
+				pull.mover.VectorVelocity = if toward.Magnitude > 1
+					then toward.Unit * ABILITIES.BLACK_HOLE_PULL_SPEED
+					else Vector3.zero
+			end
+			task.wait(0.1)
+		end
+		for _, pull in pulls do
+			pull.mover:Destroy()
+			pull.attachment:Destroy()
+		end
+		for _, target in targetsNear(owner, center, ABILITIES.BLACK_HOLE_KILL_RADIUS) do
+			kill(owner, target.player, "Lunge")
+		end
+	end)
+	return true, "Black hole!"
 end
 
 -- Frozen players keep their own speeds here, so a second freeze does not
@@ -237,55 +246,103 @@ local function freeze(rig: Rig, seconds: number)
 	end)
 end
 
-RUN.Freeze = function(owner, rig)
-	local origin = rig.root.Position
+-- Every enemy on the map, wherever they are, frozen.
+RUN.TimeStop = function(owner, rig)
 	local count = 0
-	for _, target in targetsNear(owner, origin, ABILITIES.FREEZE_RADIUS) do
-		freeze(target.rig, ABILITIES.FREEZE_SECONDS)
+	for _, target in targetsNear(owner, rig.root.Position, math.huge) do
+		freeze(target.rig, ABILITIES.TIME_STOP_SECONDS)
 		count += 1
 	end
-	effect("Freeze", { at = origin, radius = ABILITIES.FREEZE_RADIUS })
-	return true, if count > 0 then `Froze {count}.` else "Freeze!"
+	effect("TimeStop", { at = rig.root.Position, seconds = ABILITIES.TIME_STOP_SECONDS })
+	return true, if count > 0 then `Time stopped for {count}.` else "Time stopped."
 end
 
-RUN.Shield = function(_owner, rig)
-	rig.humanoid.Health = rig.humanoid.MaxHealth
+-- A wall of fire in front: anyone inside the cone dies.
+RUN.Inferno = function(owner, rig)
+	local origin = rig.root.Position
+	local ahead = facing(rig)
+	local reach = math.cos(math.rad(ABILITIES.INFERNO_ANGLE))
+	local burned = 0
+	for _, target in targetsNear(owner, origin, ABILITIES.INFERNO_RANGE) do
+		local to = flatten(target.rig.root.Position - origin)
+		if to.Magnitude < 2 or ahead:Dot(to.Unit) >= reach then
+			kill(owner, target.player, "Lunge")
+			burned += 1
+		end
+	end
+	effect("Inferno", {
+		from = origin,
+		direction = ahead,
+		range = ABILITIES.INFERNO_RANGE,
+		angle = ABILITIES.INFERNO_ANGLE,
+	})
+	return true, if burned > 0 then `Inferno burned {burned}!` else "Inferno!"
+end
+
+-- Appear behind the nearest enemy and finish them.
+RUN.Assassinate = function(owner, rig)
+	local target = targetsNear(owner, rig.root.Position, ABILITIES.ASSASSINATE_RANGE)[1]
+	if not target then
+		return false, "Nobody within 80 studs."
+	end
+	local from = rig.root.Position
+	local victim = target.rig.root
+	local behind = (victim.CFrame * CFrame.new(0, 0, 3)).Position
+	local at = Vector3.new(behind.X, victim.Position.Y, behind.Z)
+	local look = Vector3.new(victim.Position.X, at.Y, victim.Position.Z)
+	if (look - at).Magnitude < 0.1 then
+		look = at + Vector3.new(0, 0, -1)
+	end
+	rig.character:PivotTo(CFrame.lookAt(at, look))
+	kill(owner, target.player, "Slash")
+	effect("Assassinate", { from = from, to = at, target = victim.Position })
+	return true, `Assassinated {target.player.DisplayName}!`
+end
+
+-- Untouchable and twice as fast for a while.
+local ascended: { [Humanoid]: { walk: number, untilAt: number } } = {}
+
+RUN.Ascension = function(_owner, rig)
+	local humanoid = rig.humanoid
+	local seconds = ABILITIES.ASCENSION_SECONDS
+	humanoid.Health = humanoid.MaxHealth
+
 	local old = rig.character:FindFirstChild("DivineShield")
 	if old then
 		old:Destroy()
 	end
+	-- Named DivineShield so swinging does not take it away.
 	local shield = Instance.new("ForceField")
 	shield.Name = "DivineShield"
 	shield.Visible = true
 	shield.Parent = rig.character
-	task.delay(ABILITIES.SHIELD_SECONDS, function()
+	task.delay(seconds, function()
 		if shield.Parent then
 			shield:Destroy()
 		end
 	end)
-	effect("Shield", { character = rig.character, seconds = ABILITIES.SHIELD_SECONDS })
-	return true, "Divine Shield!"
-end
 
-RUN.Meteor = function(owner, rig)
-	local from = rig.root.Position
-	local ahead = keepInside(from, from + facing(rig) * ABILITIES.METEOR_DISTANCE)
-	local ground = Vector3.new(ahead.X, ArenaService.floorTop(), ahead.Z)
-	effect(
-		"Meteor",
-		{ at = ground, fall = ABILITIES.METEOR_FALL, radius = ABILITIES.METEOR_RADIUS }
-	)
-
-	task.delay(ABILITIES.METEOR_FALL, function()
-		for _, target in targetsNear(owner, ground, ABILITIES.METEOR_RADIUS) do
-			SwordService.dealDamage(owner, target.player, ABILITIES.METEOR_DAMAGE, "Lunge")
-			local away = target.rig.root.Position - ground
-			away = Vector3.new(away.X, 0, away.Z)
-			local direction = if away.Magnitude > 0.1 then away.Unit else Vector3.new(0, 0, 1)
-			push(target.rig, direction * 40 + Vector3.new(0, 30, 0), 0.2)
+	local untilAt = os.clock() + seconds
+	local state = ascended[humanoid]
+	if state then
+		state.untilAt = untilAt
+	else
+		ascended[humanoid] = { walk = humanoid.WalkSpeed, untilAt = untilAt }
+		humanoid.WalkSpeed = humanoid.WalkSpeed * ABILITIES.ASCENSION_SPEED
+	end
+	task.delay(seconds, function()
+		local current = ascended[humanoid]
+		if not current or os.clock() < current.untilAt - 0.01 then
+			return
+		end
+		ascended[humanoid] = nil
+		if humanoid.Parent then
+			humanoid.WalkSpeed = current.walk
 		end
 	end)
-	return true, "Meteor incoming!"
+
+	effect("Ascension", { character = rig.character, seconds = seconds })
+	return true, "Ascension!"
 end
 
 --------------------------------------------------------------------------------

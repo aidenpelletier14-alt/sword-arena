@@ -830,7 +830,7 @@ local function build()
 	tab.Name = "OwnerTab"
 	tab.AnchorPoint = Vector2.new(1, 0.5)
 	tab.Position = UDim2.fromScale(0.99, HudController.TAB_Y.Owner)
-	tab.Size = UDim2.fromScale(0.095, 0.075)
+	tab.Size = HudController.TAB_SIZE
 	tab.BackgroundColor3 = INK.panel
 	tab.BackgroundTransparency = 0.1
 	tab.BorderSizePixel = 0

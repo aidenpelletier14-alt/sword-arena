@@ -79,15 +79,22 @@ Solo works: there are no rounds and no minimum player count.
   swings for you while your sword is out, at up to 3 clicks a second. Each
   sword's cooldown still applies, here and on the server, so it is never
   faster than clicking. Settings last for the visit.
+- **Phones and tablets** are supported. Tap to slash and double-tap for a
+  heavy strike. On a touch screen the tabs are bigger and spaced out, the
+  shop is wider, the kill feed moves to the top-left (out from under the
+  thumbstick), the owner's ability buttons size themselves for thumbs, and
+  every panel shrinks to fit the screen.
 - Down the right edge, top to bottom: **OWNER** (owner only), **BANK**,
   **SWORDS**, **SETTINGS**. Opening one panel closes the others, and the tabs
   hide while a panel is open.
 
 ### The swords
 
-Every sword hits the same — 25 a slash, 50 a heavy strike, 0.5s and 1.1s
-cooldowns — so a dearer sword is a look, not an edge. Galaxy and Time reach a
-little further, without a longer blade.
+Every sword but the owner's hits the same: **a slash takes half your health,
+so two kill, and a double tap (heavy strike) kills outright** — 50 and 100
+damage, 0.5s and 1.1s cooldowns. A dearer sword is a look, not an edge;
+Galaxy and Time reach a little further, without a longer blade. The Owner
+Sword kills in one hit.
 
 | Sword | Cost | Reach | Look |
 | --- | --- | --- | --- |
@@ -100,20 +107,20 @@ little further, without a longer blade.
 
 ### Owner Sword abilities
 
-Only the owner, holding the Owner Sword, can use them: from the **ABILITIES**
-page of the SETTINGS tab, or with their keys. The server checks the owner,
-the sword and the cooldown every time. Nobody on the spawn plaza or under
-spawn protection is ever touched, and a kill from an ability is the owner's
-kill.
+Six abilities, and they are meant to be overpowered. While the owner holds
+the Owner Sword, their buttons sit on the **left side of the screen** (tap
+them on a phone), and on a keyboard each has a key. The server checks the
+owner, the sword and the cooldown every time. Nobody on the spawn plaza or
+under spawn protection is ever touched, and every kill is the owner's.
 
 | Key | Ability | Cooldown | What it does |
 | --- | --- | --- | --- |
-| Z | Shockwave | 6s | A golden ring blasts everyone within 22 studs away, for 10 damage |
-| X | Blink | 3s | Flash 25 studs forward, stopping short of walls |
-| C | Lightning | 8s | Strike the nearest enemy within 60 studs for 35 |
-| V | Freeze | 12s | Everyone within 24 studs is frozen in ice for 3 seconds |
-| B | Divine Shield | 20s | Heal to full and be untouchable for 5 seconds |
-| N | Meteor | 10s | A meteor lands 30 studs ahead after 1.2s: 45 damage within 12 studs |
+| Z | 🌟 Judgement | 15s | Pillars of light strike every enemy within 60 studs. Instant kill |
+| X | 🌀 Black Hole | 12s | A black hole 25 studs ahead drags everyone within 30 studs in for 3 seconds, then crushes anyone at its heart |
+| C | ⏱️ Time Stop | 20s | Every enemy on the map freezes for 5 seconds, and the world goes grey |
+| V | 🔥 Inferno | 8s | A wall of fire 40 studs long burns everything in front of you. Instant kill |
+| B | 🗡️ Assassinate | 4s | Teleport behind the nearest enemy within 80 studs and kill them |
+| N | 👑 Ascension | 25s | Full health, untouchable and twice as fast for 10 seconds |
 
 The shop shows a 3D picture of each real sword, built from the same models.
 
@@ -137,6 +144,7 @@ returns a table with `init` and/or `start`.
 | `server/Systems/TimeService` | Owns both balances, carried and banked: earning, spending, moving to and from the bank, handing a victim's time to their killer, and what a second is worth where you stand |
 | `server/Systems/BankService` | Deposits and withdrawals from the BANK tab, refusing deposits straight after a hit |
 | `server/Systems/OrbService` | Spawns time orbs on the snow and pays out the one you walk into |
+| `server/Systems/AbilityService` | The Owner Sword's six abilities: checks the owner, the sword and cooldowns, then does the damage, pulling, freezing and teleporting |
 | `server/Systems/DataService` | Saving and loading: retries, one server at a time per save, autosave every minute, on leaving and at shutdown |
 | `server/Systems/ZoneService` | Spawns, counts down and clears the 2x and 3x time zones |
 | `server/Systems/AdminService` | Owner chat commands, and who counts as the owner |
@@ -148,6 +156,7 @@ returns a table with `init` and/or `start`.
 | `client/Controllers/BankController` | The BANK tab and its panel: both balances, an amount box, deposit and withdraw buttons |
 | `client/Controllers/SettingsController` | The SETTINGS tab: field of view, visual effects, hitbox outlines, the auto clicker |
 | `client/Controllers/WorldController` | Spins the zone rings, bobs the orbs, switches visual effects, draws hitbox outlines |
+| `client/Controllers/AbilityController` | The owner's ability buttons on the left, their keys and cooldowns, and every ability's effect |
 | `client/Controllers/OwnerPanelController` | The OWNER tab and its six-tab panel, shown only to the owner |
 
 Only `TimeService` can create, move or destroy time. `SwordService` asks it to

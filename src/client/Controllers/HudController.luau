@@ -40,6 +40,22 @@ local INK = {
 local HudController = {}
 
 local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+-- A phone or tablet: a touch screen and no keyboard. The layout makes room
+-- for thumbs (bigger tabs, a wider shop) and for Roblox's own thumbstick in
+-- the bottom-left corner and jump button in the bottom-right.
+HudController.TOUCH = (function(): boolean
+	local ok, touch = pcall(function(): boolean
+		return UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+	end)
+	return ok and touch == true
+end)()
+
+-- The size of every tab on the right edge.
+HudController.TAB_SIZE = if HudController.TOUCH
+	then UDim2.fromScale(0.15, 0.095)
+	else UDim2.fromScale(0.095, 0.075)
 
 local killFeed: RemoteEvent
 local playerState: RemoteEvent
@@ -206,7 +222,9 @@ local function buildShop(gui: ScreenGui)
 	local holder = block("SwordShop", gui, INK.panel)
 	holder.AnchorPoint = Vector2.new(1, 0.5)
 	holder.Position = SHOP_SHUT_POSITION
-	holder.Size = UDim2.fromScale(0.24, 0.62)
+	holder.Size = if HudController.TOUCH
+		then UDim2.fromScale(0.42, 0.8)
+		else UDim2.fromScale(0.24, 0.62)
 	holder.BackgroundTransparency = 0.1
 	holder.Visible = false
 	corner(holder, 12)
@@ -362,13 +380,21 @@ local function buildShop(gui: ScreenGui)
 	player:GetAttributeChangedSignal("IsOwner"):Connect(showOwnerRows)
 end
 
--- Where each tab sits on the right edge, top to bottom.
-HudController.TAB_Y = table.freeze({
-	Owner = 0.32,
-	Bank = 0.41,
-	Swords = 0.5,
-	Settings = 0.59,
-})
+-- Where each tab sits on the right edge, top to bottom. Bigger tabs on a
+-- touch screen need more space between them; all stay above the jump button.
+HudController.TAB_Y = if HudController.TOUCH
+	then table.freeze({
+		Owner = 0.25,
+		Bank = 0.36,
+		Swords = 0.47,
+		Settings = 0.58,
+	})
+	else table.freeze({
+		Owner = 0.32,
+		Bank = 0.41,
+		Swords = 0.5,
+		Settings = 0.59,
+	})
 
 -- Every tab on the right edge, and which panels are open. While any panel is
 -- open, every tab hides, so the tabs never sit on top of a panel; they come
@@ -418,7 +444,7 @@ function HudController.makeTab(
 	button.Name = name
 	button.AnchorPoint = Vector2.new(1, 0.5)
 	button.Position = UDim2.fromScale(0.99, y)
-	button.Size = UDim2.fromScale(0.095, 0.075)
+	button.Size = HudController.TAB_SIZE
 	button.BackgroundColor3 = INK.panel
 	button.BackgroundTransparency = 0.1
 	button.BorderSizePixel = 0
@@ -473,7 +499,7 @@ local function buildShopToggle(gui: ScreenGui)
 	button.Name = "SwordsTab"
 	button.AnchorPoint = Vector2.new(1, 0.5)
 	button.Position = UDim2.fromScale(0.99, HudController.TAB_Y.Swords)
-	button.Size = UDim2.fromScale(0.095, 0.075)
+	button.Size = HudController.TAB_SIZE
 	button.BackgroundColor3 = INK.panel
 	button.BackgroundTransparency = 0.1
 	button.BorderSizePixel = 0
@@ -707,16 +733,24 @@ local function build()
 
 	feedFrame = Instance.new("Frame")
 	feedFrame.Name = "KillFeed"
-	feedFrame.AnchorPoint = Vector2.new(0, 1)
-	feedFrame.Position = UDim2.fromScale(0.015, 0.96)
-	feedFrame.Size = UDim2.fromScale(0.28, 0.18)
+	-- Bottom-left on a computer. On a phone that is where the thumbstick is,
+	-- so the feed moves up under the top bar.
+	feedFrame.AnchorPoint = if HudController.TOUCH then Vector2.new(0, 0) else Vector2.new(0, 1)
+	feedFrame.Position = if HudController.TOUCH
+		then UDim2.fromScale(0.015, 0.1)
+		else UDim2.fromScale(0.015, 0.96)
+	feedFrame.Size = if HudController.TOUCH
+		then UDim2.fromScale(0.3, 0.12)
+		else UDim2.fromScale(0.28, 0.18)
 	feedFrame.BackgroundTransparency = 1
 	feedFrame.Parent = gui
 
 	local feedLayout = Instance.new("UIListLayout")
 	feedLayout.FillDirection = Enum.FillDirection.Vertical
 	feedLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
-	feedLayout.VerticalAlignment = Enum.VerticalAlignment.Bottom
+	feedLayout.VerticalAlignment = if HudController.TOUCH
+		then Enum.VerticalAlignment.Top
+		else Enum.VerticalAlignment.Bottom
 	feedLayout.Padding = UDim.new(0, 4)
 	feedLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	feedLayout.Parent = feedFrame
