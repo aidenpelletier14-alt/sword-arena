@@ -165,11 +165,13 @@ anything, and needs no uploaded assets.
   diamond ridge down the middle, and two mirrored WedgeParts for the point.
   The `Handle` is an invisible core inside the grip. To use a real model,
   replace it all with a `MeshPart` named `Handle`.
-- **The swing** is animated in code by turning the right shoulder joint, not
-  by an uploaded animation — the classic sword animations are R6 assets and
-  play nothing on an R15 avatar. It works on both rigs. Your own swing is
-  drawn the moment you click, checked against the same cooldowns the server
-  uses; everyone else's is drawn when the server announces it.
+- **The swing** moves the sword itself by animating `Tool.Grip` — the
+  sword's offset from the hand — which is how the classic Roblox sword did it.
+  It does not depend on the avatar's joints, so it works on R6, R15 and
+  Roblox's newer joint system alike. Your own swing is drawn the moment you
+  click, checked against the same cooldowns the server uses; everyone else's
+  is drawn when the server announces it. The keyframes are
+  `SwordController.SWINGS`.
 - **Sounds** use the classic Roblox sword asset IDs in `Config.ASSETS`. All
   optional — if one fails to load the game still plays.
 
@@ -215,12 +217,18 @@ lune run tools/smoke.luau smoke.rbxl boot
   solid and flush with the plaza. It checks each zone kind appears in its band,
   lasts its time and respects its cap; that two gold zones land at least 135°
   apart, over 50 trials; and that time is 0 on the plaza, 1 on open snow and 3
-  in a red zone. It runs every owner command as the owner and as a stranger,
+  in a red zone. It sends the server a slash and a heavy strike in the same
+  instant and checks only one counts. It runs every owner command as the owner
+  and as a stranger,
   builds a name tag and the leaderboards, gives a stand-in player a sword and
   checks its trail, measures which way each guard bends, and checks no pine
   tier has two faces in the same plane.
 - **client** builds the whole HUD, opens and closes the shop, and starts the
-  sword controller.
+  sword controller. It then puts a sword in a stand-in player's hand, wires
+  it up twice the way the Backpack and the character both do, clicks it, and
+  checks exactly one swing reaches the server; that a quick second click is a
+  heavy strike; that the click moves the sword; and that the blade swings back
+  for the wind-up and forward and down for the strike.
 - **boot** runs the real `init.server.luau`, with broken leftover modules
   planted in the place, and checks they are cleaned up and nothing is
   reported as an error.
@@ -235,9 +243,13 @@ intended, not that they look right.
 - Spawn protection is a plain ForceField, so a player who never swings is
   invulnerable until they do. The plaza is separate and always safe.
 - Each module is required in its own `pcall`, so one broken module cannot take
-  down the rest. In Studio, **any server startup failure is printed in red in
-  the top-left corner of the screen**. If the game ever looks half-built, that
-  text is the first thing to read.
+  down the rest. In Studio, **any startup failure — server or client — is
+  printed in red in the top-left corner of the screen**. If the game ever looks
+  half-built, or something does nothing when it should, that text is the first
+  thing to read.
+- No two swings are accepted closer together than `MIN_SWING_GAP` (0.1s). The
+  slash and heavy cooldowns are separate, so without it a slash and a heavy
+  strike sent in the same instant would both land.
 - Modules from older versions that Rojo left in the place (`RoundService`,
   `WingService`) are deleted at startup instead of failing.
 - The podium swords are static. Spinning them would mean replicating a CFrame

@@ -1,6 +1,6 @@
 --!strict
 -- Reads input and plays everything you see and hear when a sword swings: the
--- arm motion, the trail through the air, the sound, sparks and a flash on a
+-- swing itself, the trail through the air, the sound, sparks and a flash on a
 -- hit, and a camera kick when your own swing connects.
 --
 -- None of it has authority. The server decides whether a swing lands; this
@@ -46,190 +46,154 @@ local lastLunge = 0
 -- The swing motion
 --------------------------------------------------------------------------------
 
--- The swing is animated in code by turning the right shoulder joint, rather
--- than by an uploaded animation. The classic sword animations are R6 assets
--- and play nothing on an R15 avatar -- which is why the sword never moved.
--- Rotating the shoulder works on both rigs and needs no assets.
+-- The swing moves the sword itself, by animating Tool.Grip -- the offset of
+-- the sword from the hand. That is how the classic Roblox sword did it, and it
+-- works on any avatar: it does not depend on the body's joints, which differ
+-- between R6, R15 and Roblox's newer joint system. (An earlier version turned
+-- the shoulder joint instead, and on avatars without the joint it looked for,
+-- the sword simply never moved.)
 --
--- This changes Motor6D.C0 on this client only. Every client animates every
--- swing it is told about, so everyone sees it, and the server's copy of the
--- joint is never touched.
-
-type Joint = {
-	motor: Motor6D,
-	rest: CFrame,
-	r15: boolean,
-	token: number,
-}
+-- Grip is changed on this client only. Every client animates every swing it
+-- is told about, so everyone sees it; the server's copy is never touched.
 
 type Frame = {
-	raise: number,
-	twist: number,
+	-- How far the blade is turned from upright: negative swings it back over
+	-- the shoulder, positive forward and down.
+	aim: number,
+	-- A sideways tilt, so a slash cuts on a slight diagonal.
+	roll: number,
 	time: number,
 	style: Enum.EasingStyle,
 	direction: Enum.EasingDirection,
+	-- The trail draws only during the strike.
 	trail: boolean,
 }
 
-local joints: { [Motor6D]: Joint } = {}
-
--- Keyframes, relative to the normal tool-holding pose. `raise` lifts the arm
--- up and back (positive) or drives it down and forward (negative); `twist`
--- turns it across the body. The trail draws only during the strike.
-local SWINGS: { [string]: { Frame } } = {
+SwordController.SWINGS = {
 	Slash = {
 		{
-			raise = 1.15,
-			twist = -0.35,
-			time = 0.09,
+			aim = -0.9,
+			roll = 0.25,
+			time = 0.08,
 			style = Enum.EasingStyle.Quad,
 			direction = Enum.EasingDirection.Out,
 			trail = false,
 		},
 		{
-			raise = -0.95,
-			twist = 0.45,
+			aim = 1.9,
+			roll = -0.35,
 			time = 0.11,
 			style = Enum.EasingStyle.Quad,
 			direction = Enum.EasingDirection.In,
 			trail = true,
 		},
 		{
-			raise = 0,
-			twist = 0,
-			time = 0.18,
+			aim = 0,
+			roll = 0,
+			time = 0.16,
 			style = Enum.EasingStyle.Quad,
 			direction = Enum.EasingDirection.Out,
 			trail = false,
 		},
 	},
-	-- The heavy strike: a big overhead wind-up and a chop straight down.
+	-- The heavy strike: a bigger wind-up and a chop straight down, held a beat.
 	Lunge = {
 		{
-			raise = 1.7,
-			twist = 0,
-			time = 0.14,
+			aim = -1.25,
+			roll = 0,
+			time = 0.13,
 			style = Enum.EasingStyle.Quad,
 			direction = Enum.EasingDirection.Out,
 			trail = false,
 		},
 		{
-			raise = -1.15,
-			twist = 0.1,
+			aim = 2.25,
+			roll = 0,
 			time = 0.12,
 			style = Enum.EasingStyle.Quad,
 			direction = Enum.EasingDirection.In,
 			trail = true,
 		},
 		{
-			raise = -1.15,
-			twist = 0.1,
+			aim = 2.25,
+			roll = 0,
 			time = 0.06,
 			style = Enum.EasingStyle.Linear,
 			direction = Enum.EasingDirection.Out,
 			trail = false,
 		},
 		{
-			raise = 0,
-			twist = 0,
-			time = 0.22,
+			aim = 0,
+			roll = 0,
+			time = 0.2,
 			style = Enum.EasingStyle.Quad,
 			direction = Enum.EasingDirection.Out,
 			trail = false,
 		},
 	},
-}
+} :: { [string]: { Frame } }
 
-local function jointFor(character: Model): Joint?
-	local motor: Motor6D? = nil
-	local r15 = false
-
-	local arm = character:FindFirstChild("RightUpperArm")
-	local shoulder = if arm then arm:FindFirstChild("RightShoulder") else nil
-	if shoulder and shoulder:IsA("Motor6D") then
-		motor = shoulder
-		r15 = true
-	else
-		local torso = character:FindFirstChild("Torso")
-		local classic = if torso then torso:FindFirstChild("Right Shoulder") else nil
-		if classic and classic:IsA("Motor6D") then
-			motor = classic
-		end
-	end
-
-	if not motor then
-		return nil
-	end
-
-	local existing = joints[motor]
-	if existing then
-		return existing
-	end
-
-	local joint: Joint = { motor = motor, rest = motor.C0, r15 = r15, token = 0 }
-	joints[motor] = joint
-	motor.Destroying:Once(function()
-		joints[motor] = nil
-	end)
-	return joint
+-- The grip for a pose, relative to the sword's resting grip. Turning the grip
+-- about the hand's X axis tips the blade forward or back; about Z, sideways.
+function SwordController.gripFor(rest: CFrame, aim: number, roll: number): CFrame
+	return rest * CFrame.Angles(aim, 0, 0) * CFrame.Angles(0, 0, roll)
 end
 
--- The two rigs orient their shoulder joints differently. On R15 the joint's
--- X axis points to the character's right; on R6 that role is played by the
--- joint's Z axis.
-local function pose(joint: Joint, raise: number, twist: number): CFrame
-	if joint.r15 then
-		return joint.rest * CFrame.Angles(raise, twist, 0)
-	end
-	return joint.rest * CFrame.Angles(0, twist, raise)
-end
-
-local function swordParts(character: Model): (BasePart?, Trail?)
-	local tool = character:FindFirstChild("Sword")
-	local handle = if tool then tool:FindFirstChild("Handle") else nil
-	if not handle or not handle:IsA("BasePart") then
-		return nil, nil
-	end
-	local trail = handle:FindFirstChild("SwingTrail")
-	return handle, if trail and trail:IsA("Trail") then trail else nil
-end
+-- Each sword's grip at rest, captured the first time it swings, and a counter
+-- so a new swing can take over from one still playing.
+local restGrips: { [Tool]: CFrame } = {}
+local swingTokens: { [Tool]: number } = {}
 
 local function playSwing(character: Model, kind: SwingKind)
-	local handle, trail = swordParts(character)
+	local tool = character:FindFirstChild("Sword")
+	if not tool or not tool:IsA("Tool") then
+		return
+	end
 
+	local handle = tool:FindFirstChild("Handle")
+	local trail: Trail? = nil
 	if handle then
 		local sound = handle:FindFirstChild(if kind == "Lunge" then "LungeSound" else "SlashSound")
 		if sound and sound:IsA("Sound") then
 			sound:Play()
 		end
+		local found = handle:FindFirstChild("SwingTrail")
+		if found and found:IsA("Trail") then
+			trail = found
+		end
 	end
 
-	local joint = jointFor(character)
-	if not joint then
-		return
+	local rest = restGrips[tool]
+	if not rest then
+		rest = tool.Grip
+		restGrips[tool] = rest
+		tool.Destroying:Once(function()
+			restGrips[tool] = nil
+			swingTokens[tool] = nil
+		end)
 	end
 
-	-- A new swing takes over from wherever the last one had got to.
-	joint.token += 1
-	local token = joint.token
-	local frames = SWINGS[kind] or SWINGS.Slash
+	local token = (swingTokens[tool] or 0) + 1
+	swingTokens[tool] = token
+	local frames = SwordController.SWINGS[kind] or SwordController.SWINGS.Slash
+	local restGrip: CFrame = rest
 
 	task.spawn(function()
 		for _, frame in frames do
-			if joint.token ~= token or joint.motor.Parent == nil then
+			if swingTokens[tool] ~= token or tool.Parent == nil then
 				return
 			end
 			if trail then
 				trail.Enabled = frame.trail
 			end
 			TweenService:Create(
-				joint.motor,
+				tool,
 				TweenInfo.new(frame.time, frame.style, frame.direction),
-				{ C0 = pose(joint, frame.raise, frame.twist) }
+				{ Grip = SwordController.gripFor(restGrip, frame.aim, frame.roll) }
 			):Play()
 			task.wait(frame.time)
 		end
-		if trail and joint.token == token then
+		if trail and swingTokens[tool] == token then
 			trail.Enabled = false
 		end
 	end)
@@ -346,23 +310,34 @@ local function onActivated()
 	requestSwing:FireServer(kind)
 end
 
-local function bindTool(tool: Tool)
-	if tool.Name ~= "Sword" then
+-- Tools already wired up. A sword passes through two watched containers --
+-- the Backpack, then the character when it is equipped -- and used to be
+-- wired up in both, so every click fired twice. The second came inside the
+-- double-click window, so every click was a heavy strike, and the server
+-- took both: a slash and a heavy strike's damage from one click.
+local boundTools: { [Tool]: boolean } = {}
+
+function SwordController.bindTool(tool: Tool)
+	if tool.Name ~= "Sword" or boundTools[tool] then
 		return
 	end
+	boundTools[tool] = true
 	tool.Activated:Connect(onActivated)
+	tool.Destroying:Once(function()
+		boundTools[tool] = nil
+	end)
 end
 
 local function watchContainer(container: Instance)
 	container.ChildAdded:Connect(function(child)
 		if child:IsA("Tool") then
-			bindTool(child)
+			SwordController.bindTool(child)
 		end
 	end)
 
 	for _, child in container:GetChildren() do
 		if child:IsA("Tool") then
-			bindTool(child)
+			SwordController.bindTool(child)
 		end
 	end
 end

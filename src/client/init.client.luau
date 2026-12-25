@@ -3,7 +3,20 @@
 -- every controller's init() builds its UI and grabs its remotes, then every
 -- start() begins listening.
 
+local Players = game:GetService("Players")
+
 local Controllers = script:WaitForChild("Controllers")
+
+-- Failures are recorded on the local player as an attribute, which the HUD
+-- shows on screen in Studio next to the server's. Without this, a controller
+-- that failed to start -- the sword input, say -- left no trace on screen.
+local startupErrors: { string } = {}
+
+local function report(message: string)
+	warn(`[SwordArena] {message}`)
+	table.insert(startupErrors, message)
+	Players.LocalPlayer:SetAttribute("ClientStartupErrors", table.concat(startupErrors, "\n"))
+end
 
 -- Auto-discovery: dropping a new file into Controllers/ is enough to load it, no
 -- registration list to keep in sync. The cast is what that costs — `require`
@@ -24,7 +37,7 @@ for _, child in Controllers:GetChildren() do
 		if ok and typeof(result) == "table" then
 			loaded[child.Name] = result
 		else
-			warn(`[SwordArena] could not load {child.Name}: {result}`)
+			report(`could not load {child.Name}: {result}`)
 		end
 	end
 end
@@ -33,7 +46,7 @@ for name, controller in loaded do
 	if typeof(controller.init) == "function" then
 		local ok, err = pcall(controller.init)
 		if not ok then
-			warn(`[SwordArena] {name}.init() failed: {err}`)
+			report(`{name}.init() failed: {err}`)
 		end
 	end
 end
@@ -43,7 +56,7 @@ for name, controller in loaded do
 		task.spawn(function()
 			local ok, err = pcall(controller.start)
 			if not ok then
-				warn(`[SwordArena] {name}.start() failed: {err}`)
+				report(`{name}.start() failed: {err}`)
 			end
 		end)
 	end

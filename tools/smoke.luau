@@ -29,12 +29,42 @@ local workspace = game:GetService("Workspace")
 -- Roblox behaviour Lune does not have
 --------------------------------------------------------------------------------
 
-local function signal()
-	return {
-		Connect = function() return { Disconnect = function() end } end,
-		Once = function() return { Disconnect = function() end } end,
-	}
+-- Events that can actually be fired. One signal per instance and event, so a
+-- handler connected to a tool's Activated is the one that runs when the test
+-- fires Activated on that tool.
+local signals = {}
+local function signal(key: string?)
+	if key and signals[key] then
+		return signals[key]
+	end
+	local handlers = {}
+	local sig = {}
+	function sig:Connect(fn)
+		table.insert(handlers, fn)
+		return { Disconnect = function()
+			local i = table.find(handlers, fn)
+			if i then table.remove(handlers, i) end
+		end }
+	end
+	function sig:Once(fn)
+		local connection
+		connection = sig:Connect(function(...)
+			connection.Disconnect()
+			fn(...)
+		end)
+		return connection
+	end
+	function sig:Fire(...)
+		for _, fn in table.clone(handlers) do fn(...) end
+	end
+	function sig:count() return #handlers end
+	if key then signals[key] = sig end
+	return sig
 end
+
+-- Every RemoteEvent:FireServer call, so a test can count what reached the
+-- server.
+firedToServer = {} :: { { remote: string, args: { any } } }
 
 roblox.implementMethod("Instance", "WaitForChild", function(self, name)
 	local child = self:FindFirstChild(name)
@@ -79,6 +109,11 @@ function canonical(player)
 	canonicalPlayers[key] = player
 	return player
 end
+-- No other bodies in the way of a test swing: an empty overlap, a clear ray.
+roblox.implementMethod("Workspace", "GetPartBoundsInBox", function() return {} end)
+roblox.implementMethod("Workspace", "Raycast", function() return nil end)
+firedToAll = {} :: { { remote: string, args: { any } } }
+
 roblox.implementMethod("Players", "GetPlayers", function(self)
 	local list = {}
 	for _, child in self:GetChildren() do
@@ -105,12 +140,23 @@ roblox.implementMethod("Player", "Kick", function(self, reason)
 end)
 roblox.implementMethod("Player", "LoadCharacter", function() end)
 roblox.implementMethod("Humanoid", "EquipTool", function() end)
-for _, method in { "FireAllClients", "FireClient", "FireServer" } do
-	roblox.implementMethod("RemoteEvent", method, function() end)
-end
+roblox.implementMethod("RemoteEvent", "FireClient", function() end)
+roblox.implementMethod("RemoteEvent", "FireAllClients", function(self, ...)
+	table.insert(firedToAll, { remote = self.Name, args = { ... } })
+end)
+roblox.implementMethod("RemoteEvent", "FireServer", function(self, ...)
+	table.insert(firedToServer, { remote = self.Name, args = { ... } })
+end)
 roblox.implementMethod("Instance", "GetAttributeChangedSignal", function() return signal() end)
-roblox.implementMethod("TweenService", "Create", function()
-	return { Play = function() end, Completed = signal() }
+roblox.implementMethod("TweenService", "Create", function(_, instance, _info, goals)
+	return {
+		Play = function()
+			for property, value in goals do
+				pcall(function() instance[property] = value end)
+			end
+		end,
+		Completed = signal(),
+	}
 end)
 
 for _, pair in {
@@ -121,7 +167,9 @@ for _, pair in {
 	{ "TextChatCommand", "Triggered" }, { "Player", "Chatted" }, { "Player", "CharacterAdded" },
 	{ "Instance", "Destroying" }, { "Tool", "Activated" }, { "Instance", "ChildAdded" },
 } do
-	roblox.implementProperty(pair[1], pair[2], function() return signal() end)
+	roblox.implementProperty(pair[1], pair[2], function(instance)
+		return signal(instance:GetFullName() .. "::" .. pair[2])
+	end)
 end
 
 if runClient then
@@ -174,6 +222,8 @@ local function environment(scriptInstance)
 		NumberSequenceKeypoint = roblox.NumberSequenceKeypoint,
 		ColorSequence = roblox.ColorSequence, ColorSequenceKeypoint = roblox.ColorSequenceKeypoint,
 		TweenInfo = { new = function() return {} end },
+		OverlapParams = { new = function() return {} end },
+		RaycastParams = { new = function() return {} end },
 		task = taskLib,
 		warn = function(...) print("[warn]", ...) end,
 		typeof = typeof,
@@ -278,6 +328,73 @@ elseif runClient then
 	local swordController
 	step("require SwordController", function() swordController = requireModule(controllers:FindFirstChild("SwordController")) end)
 	step("SwordController.init() and start()", function() swordController.init(); swordController.start() end)
+
+	-- A character holding a sword, as the server would build it.
+	local localPlayer = game:GetService("Players").LocalPlayer
+	local character = Instance.new("Model")
+	character.Name = "LocalCharacter"
+	local humanoid = Instance.new("Humanoid"); humanoid.Parent = character
+	local root = Instance.new("Part"); root.Name = "HumanoidRootPart"; root.Parent = character
+	local tool = Instance.new("Tool")
+	tool.Name = "Sword"
+	tool:SetAttribute("SwordId", "Regular")
+	local restGrip = roblox.CFrame.Angles(-math.pi / 2, 0, 0)
+	tool.Grip = restGrip
+	local handle = Instance.new("Part"); handle.Name = "Handle"; handle.Parent = tool
+	local trail = Instance.new("Trail"); trail.Name = "SwingTrail"; trail.Parent = handle
+	tool.Parent = character
+	character.Parent = workspace
+	pcall(function() (localPlayer :: any).Character = character end)
+
+	local function swings()
+		local list = {}
+		for _, call in firedToServer do
+			if call.remote == "RequestSwing" then table.insert(list, call.args[1]) end
+		end
+		return list
+	end
+
+	step("one click sends exactly one swing, even when the sword is wired up twice", function()
+		-- The Backpack and the character both hand the tool over.
+		swordController.bindTool(tool)
+		swordController.bindTool(tool)
+		tool.Activated:Fire()
+		local sent = swings()
+		print(`  info  one click sent {#sent} swing(s): {table.concat(sent, ", ")}`)
+		assert(#sent == 1, `one click sent {#sent} swings`)
+		assert(sent[1] == "Slash", `a single click sent {sent[1]}`)
+	end)
+
+	step("a quick second click is the heavy strike", function()
+		tool.Activated:Fire()
+		local sent = swings()
+		assert(#sent == 2 and sent[2] == "Lunge", `second click sent {sent[2]}`)
+	end)
+
+	step("the click moves the sword (its grip changes)", function()
+		-- The first keyframe is applied the moment the swing starts.
+		local moved = (tool.Grip.Position - restGrip.Position).Magnitude > 1e-3
+			or tool.Grip.LookVector:Dot(restGrip.LookVector) < 0.999
+		assert(moved, "the sword's grip never changed")
+	end)
+
+	step("the swing points the blade back, then forward and down", function()
+		-- The blade runs along the handle's -Z; the handle sits at
+		-- hand * grip^-1, so in the hand's frame the blade points along
+		-- grip^-1 applied to -Z. Hand: -Z forward, +Y up.
+		local function blade(grip)
+			return grip:Inverse():VectorToWorldSpace(roblox.Vector3.new(0, 0, -1))
+		end
+		local rest = blade(restGrip)
+		assert(rest.Y > 0.99, "blade is not upright at rest")
+
+		local frames = swordController.SWINGS.Slash
+		local windup = blade(swordController.gripFor(restGrip, frames[1].aim, frames[1].roll))
+		local strike = blade(swordController.gripFor(restGrip, frames[2].aim, frames[2].roll))
+		print(`  info  wind-up blade {string.format("(%.2f, %.2f, %.2f)", windup.X, windup.Y, windup.Z)}  strike blade {string.format("(%.2f, %.2f, %.2f)", strike.X, strike.Y, strike.Z)}`)
+		assert(windup.Z > 0.5, "wind-up does not take the blade back")
+		assert(strike.Z < -0.5 and strike.Y < 0, "strike does not bring the blade forward and down")
+	end)
 
 	local playerGui = game:GetService("Players").LocalPlayer:FindFirstChild("PlayerGui")
 	local count = 0
@@ -597,6 +714,32 @@ if not runClient and not runBoot and workspace:FindFirstChild("Arena") then
 		assert(trail and not trail.Enabled, "no SwingTrail, or it is on at rest")
 		local base, tip = handle:FindFirstChild("TrailBase"), handle:FindFirstChild("TrailTip")
 		assert(base and tip and tip.Position.Z < base.Position.Z - 3, "trail does not span the blade")
+	end)
+
+	step("server: a slash and a heavy strike in the same instant count once", function()
+		local tool = backpack:FindFirstChild("Sword")
+		if tool then tool.Parent = character end
+		local spot = systems.ArenaService.randomOpenSpot(10)
+		standAt(spot)
+
+		local swingRemote = game:GetService("ReplicatedStorage"):FindFirstChild("Remotes"):FindFirstChild("RequestSwing")
+		local function swingEffects()
+			local n = 0
+			for _, call in firedToAll do if call.remote == "SwingEffect" then n += 1 end end
+			return n
+		end
+
+		local before = swingEffects()
+		swingRemote.OnServerEvent:Fire(player, "Slash")
+		swingRemote.OnServerEvent:Fire(player, "Lunge")
+		local accepted = swingEffects() - before
+		print(`  info  server accepted {accepted} of 2 swings sent together`)
+		assert(accepted == 1, `server accepted {accepted} swings sent in the same instant`)
+
+		-- Junk from a client is ignored, not an error.
+		swingRemote.OnServerEvent:Fire(player, "Explode")
+		swingRemote.OnServerEvent:Fire(player, 12345)
+		assert(swingEffects() - before == 1, "the server accepted a made-up swing kind")
 	end)
 
 	step("pine tiers have no coplanar faces (no z-fighting)", function()

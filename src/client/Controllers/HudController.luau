@@ -559,15 +559,24 @@ local function build()
 		banner.Visible = false
 
 		local function show()
-			local errors = ReplicatedStorage:GetAttribute("StartupErrors")
-			if typeof(errors) == "string" and errors ~= "" then
-				banner.Text = `SERVER STARTUP ERRORS (Studio only)\n{errors}`
+			local lines = {}
+			local serverErrors = ReplicatedStorage:GetAttribute("StartupErrors")
+			if typeof(serverErrors) == "string" and serverErrors ~= "" then
+				table.insert(lines, `SERVER: {serverErrors}`)
+			end
+			local clientErrors = player:GetAttribute("ClientStartupErrors")
+			if typeof(clientErrors) == "string" and clientErrors ~= "" then
+				table.insert(lines, `CLIENT: {clientErrors}`)
+			end
+			if #lines > 0 then
+				banner.Text = `STARTUP ERRORS (Studio only)\n{table.concat(lines, "\n")}`
 				banner.Visible = true
 			end
 		end
 
 		show()
 		ReplicatedStorage:GetAttributeChangedSignal("StartupErrors"):Connect(show)
+		player:GetAttributeChangedSignal("ClientStartupErrors"):Connect(show)
 	end
 
 	gui.Parent = player:WaitForChild("PlayerGui")

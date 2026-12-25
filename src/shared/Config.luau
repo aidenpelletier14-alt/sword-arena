@@ -296,4 +296,8 @@ return table.freeze({
 	}),
 
 	MAX_SWINGS_PER_SECOND = 8,
+	-- No two swings closer together than this, whatever they are. A real
+	-- double-click is well over this apart; a slash and a heavy strike sent in
+	-- the same instant -- which a bug once did on every click -- is not.
+	MIN_SWING_GAP = 0.1,
 })

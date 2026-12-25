@@ -27,6 +27,8 @@ type SwordStats = Config.SwordStats
 type SwingState = {
 	lastSlash: number,
 	lastLunge: number,
+	-- The last swing of either kind.
+	lastAny: number,
 	windowStart: number,
 	windowCount: number,
 }
@@ -743,6 +745,7 @@ local function stateFor(player: Player): SwingState
 	local fresh: SwingState = {
 		lastSlash = 0,
 		lastLunge = 0,
+		lastAny = 0,
 		windowStart = os.clock(),
 		windowCount = 0,
 	}
@@ -766,6 +769,13 @@ local function consumeCooldown(player: Player, kind: SwingKind, stats: SwordStat
 		return false
 	end
 
+	-- The slash and heavy cooldowns are tracked separately, so without this a
+	-- slash and a heavy strike could land in the same instant for double
+	-- damage.
+	if now - state.lastAny < Config.MIN_SWING_GAP then
+		return false
+	end
+
 	if kind == "Lunge" then
 		if now - state.lastLunge < stats.lungeCooldown then
 			return false
@@ -773,6 +783,7 @@ local function consumeCooldown(player: Player, kind: SwingKind, stats: SwordStat
 		state.lastLunge = now
 		-- A lunge also blocks the next slash, same as the classic sword.
 		state.lastSlash = now
+		state.lastAny = now
 		return true
 	end
 
@@ -780,6 +791,7 @@ local function consumeCooldown(player: Player, kind: SwingKind, stats: SwordStat
 		return false
 	end
 	state.lastSlash = now
+	state.lastAny = now
 	return true
 end
 
