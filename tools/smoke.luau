@@ -1660,29 +1660,37 @@ if not runClient and not runBoot and workspace:FindFirstChild("Arena") then
 
 	-- Orbs ---------------------------------------------------------------------
 	local orbs = systems.OrbService
-	step("orbs: only white, green and purple; white worth 50 at most; never over 1,500", function()
+	step("orbs: white, green, purple and black; white 50 at most, purple 500, black 600-1,500", function()
 		local tiers = {}
-		for _ = 1, 3000 do
+		for _ = 1, 4000 do
 			local v = orbs.rollValue()
 			assert(v >= 10 and v <= 1500 and v % 10 == 0, `bad orb value {v}`)
 			local name = orbs.tierFor(v).name
-			assert(name == "White" or name == "Green" or name == "Purple", `a {name} orb`)
 			if name == "White" then assert(v <= 50, `a white orb worth {v}`) end
+			if name == "Purple" then assert(v == 500, `a purple orb worth {v}`) end
+			if name == "Black" then assert(v >= 600, `a black orb worth {v}`) end
 			tiers[name] = (tiers[name] or 0) + 1
 		end
-		print(`  info  3000 orbs: white {tiers.White or 0}, green {tiers.Green or 0}, purple {tiers.Purple or 0}`)
-		assert((tiers.White or 0) > (tiers.Green or 0) and (tiers.Green or 0) > (tiers.Purple or 0), "cheap orbs are not the commonest")
-		assert(#Config.ORBS.TIERS == 3, "there are more than three orb colours")
+		local white, green, purple, black = tiers.White or 0, tiers.Green or 0, tiers.Purple or 0, tiers.Black or 0
+		print(`  info  4000 orbs: white {white}, green {green}, purple {purple}, black {black}`)
+		assert(white > green and green > purple and purple > black and black > 0, "cheap orbs are not the commonest")
+		assert(#Config.ORBS.TIERS == 4, "there should be four orb colours")
 		assert(Config.ORBS.CHANCE == 0.3 and Config.ORBS.MAX_VALUE == 1500, "orb chance or cap wrong")
 	end)
 
-	step("orb colours go by value: 50 is white, 60 green, 500 purple", function()
+	step("orb colours go by value: 50 white, 60 green, 500 purple, 600 black", function()
 		assert(orbs.tierFor(10).name == "White", "10")
 		assert(orbs.tierFor(50).name == "White", "50")
 		assert(orbs.tierFor(60).name == "Green", "60")
 		assert(orbs.tierFor(490).name == "Green", "490")
 		assert(orbs.tierFor(500).name == "Purple", "500")
-		assert(orbs.tierFor(1500).name == "Purple", "1500")
+		assert(orbs.tierFor(600).name == "Black", "600")
+		assert(orbs.tierFor(1500).name == "Black", "1500")
+		local black = orbs.spawnOrb(1200, arenaService.randomOpenSpot(12))
+		assert(black and black.Name == "BlackOrb", "no black orb")
+		local stroke = black:FindFirstChild("Shell"):FindFirstChild("Label"):FindFirstChild("Amount"):FindFirstChildOfClass("UIStroke")
+		assert(stroke.Color.R > 0.8, "a black orb's number has a dark outline")
+		black:Destroy()
 	end)
 
 	step("walking into an orb gives its time, once; from far away it doesn't", function()

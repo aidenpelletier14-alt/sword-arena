@@ -449,8 +449,9 @@ return table.freeze({
 	}),
 
 	-- Time orbs: floating on the snow now and then. Walk into one to take the
-	-- time inside it. Three colours, cheapest first: white (50 at most), green,
-	-- purple. The cheaper the colour, the more often it turns up.
+	-- time inside it. Four colours, cheapest first: white (50 at most), green,
+	-- purple (always 500) and black. The cheaper the colour, the more often it
+	-- turns up.
 	ORBS = table.freeze({
 		ROLL_INTERVAL = 15,
 		CHANCE = 0.3,
@@ -466,22 +467,29 @@ return table.freeze({
 				name = "White",
 				from = 10,
 				to = 50,
-				weight = 50,
+				weight = 45,
 				color = Color3.fromRGB(236, 242, 255),
 			}),
 			table.freeze({
 				name = "Green",
 				from = 60,
 				to = 490,
-				weight = 35,
+				weight = 33,
 				color = Color3.fromRGB(96, 222, 120),
 			}),
 			table.freeze({
 				name = "Purple",
 				from = 500,
-				to = 1500,
+				to = 500,
 				weight = 15,
 				color = Color3.fromRGB(176, 96, 255),
+			}),
+			table.freeze({
+				name = "Black",
+				from = 600,
+				to = 1500,
+				weight = 7,
+				color = Color3.fromRGB(22, 22, 26),
 			}),
 		}) :: { OrbTier },
 	}),

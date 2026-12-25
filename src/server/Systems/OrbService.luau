@@ -3,8 +3,9 @@
 -- Walk into it and the time is yours (carried, so bank it).
 --
 -- Every 15 seconds there is a 30% chance one appears, up to four at once.
--- Three colours, cheapest first: white (50 at most), green, purple (up to
--- 1,500). The cheaper the colour, the more often it turns up.
+-- Four colours, cheapest first: white (50 at most), green, purple (always
+-- 500) and black (600 to 1,500). The cheaper the colour, the more often it
+-- turns up.
 --
 -- Touching is checked here, on the server: the player must be alive, loaded,
 -- and really standing at the orb.
@@ -52,8 +53,8 @@ function OrbService.tierFor(value: number): Config.OrbTier
 end
 
 -- A random amount: first a colour, by weight, then a value in that colour's
--- range, in tens. Within a range the low end is likelier, so a 1,500 purple
--- is rare.
+-- range, in tens. Within a range the low end is likelier, so a 1,500 black
+-- orb is rare.
 function OrbService.rollValue(): number
 	local total = 0
 	for _, tier in ORBS.TIERS do
@@ -152,6 +153,8 @@ local function buildOrb(value: number, spot: Vector3): (Model, BasePart)
 	model:SetAttribute("OrbValue", value)
 
 	local center = spot + Vector3.new(0, 2.8, 0)
+	-- A black orb needs a light outline on its number to be read.
+	local dark = tier.color.R + tier.color.G + tier.color.B < 0.4
 	model:SetAttribute("BobCenter", center)
 
 	local shell = ball("Shell", 2.4, center, tier.color, model)
@@ -181,7 +184,7 @@ local function buildOrb(value: number, spot: Vector3): (Model, BasePart)
 	text.Text = `+{Format.commas(value)}`
 	text.Parent = label
 	local outline = Instance.new("UIStroke")
-	outline.Color = Color3.fromRGB(20, 16, 30)
+	outline.Color = if dark then Color3.fromRGB(235, 235, 240) else Color3.fromRGB(20, 16, 30)
 	outline.Thickness = 2
 	outline.Parent = text
 
@@ -196,7 +199,7 @@ local function buildOrb(value: number, spot: Vector3): (Model, BasePart)
 		NumberSequenceKeypoint.new(1, 0),
 	})
 	glints.Color = ColorSequence.new(tier.color)
-	glints.LightEmission = 0.8
+	glints.LightEmission = if dark then 0 else 0.8
 	glints:SetAttribute("VisualEffect", true)
 	glints.Parent = core
 
