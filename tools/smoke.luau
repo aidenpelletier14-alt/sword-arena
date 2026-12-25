@@ -896,29 +896,27 @@ elseif runClient then
 		assert(world.hitboxCount() == 0, "outlines stayed after switching off")
 	end)
 
-	step("auto clicker: only when on, a plain slash, and never through the cooldown", function()
+	step("auto clicker: a click then a double-click, one full swing at a time, never spam", function()
 		local function state(safe)
 			remotesFolder:FindFirstChild("PlayerState").OnClientEvent:Fire({
 				time = 0, bank = 0, multiplier = 1, alive = true, safe = safe, owned = { "Regular" }, equipped = "Regular",
 			})
 		end
 		state(false)
-		assert(swordController.autoClick() == false, "auto clicked while switched off")
-		taskLib.wait(0.6) -- let any earlier swing cool down
+		assert(swordController.autoSwing() == false, "swung while switched off")
+		taskLib.wait(1.3) -- let both swings recharge
 		settings.set("autoClick", true)
 		local before = #swings()
-		assert(swordController.autoClick() == true, "no auto click")
-		assert(swordController.autoClick() == false, "auto clicked through the cooldown")
+		assert(swordController.autoSwing() == true, "no auto swing")
 		local list = swings()
-		assert(#list == before + 1 and list[#list] == "Slash", "the auto click was not one slash")
+		assert(#list == before + 2, `{#list - before} clicks instead of a double-click`)
+		assert(list[#list - 1] == "Slash" and list[#list] == "Lunge", "not a click then a double-click")
+		assert(swordController.autoSwing() == false, "swung again straight away: spam")
 		state(true)
-		taskLib.wait(0.6)
-		assert(swordController.autoClick() == false, "auto clicked on the plaza")
+		taskLib.wait(1.3)
+		assert(swordController.autoSwing() == false, "swung on the plaza")
 		settings.set("autoClick", false)
-		settings.set("cps", 50)
-		assert(settings.get("cps") == ClientConfig.SETTINGS.AUTO_CLICK_MAX_CPS, "the CPS cap did not hold")
-		settings.set("cps", 0)
-		assert(settings.get("cps") == 1, "CPS went below 1")
+		assert(settings.get("cps") == nil, "the CPS setting is still there")
 	end)
 
 	local abilityController
@@ -1024,7 +1022,7 @@ else
 	local Systems = game:GetService("ServerScriptService"):FindFirstChild("Server"):FindFirstChild("Systems")
 	step("Remotes.build()", function() Remotes.build() end)
 
-	local names = { "StatsService", "ArenaService", "ZoneService", "TimeService", "SwordService", "AdminService", "NametagService", "LeaderboardService", "BankService", "OrbService", "AbilityService", "DataService" }
+	local names = { "StatsService", "ArenaService", "ZoneService", "TimeService", "SwordService", "AdminService", "NametagService", "LeaderboardService", "BankService", "OrbService", "AbilityService", "ParkourService", "DataService" }
 	for _, name in names do
 		step(`require {name}`, function() systems[name] = requireModule(Systems:FindFirstChild(name)) end)
 	end
@@ -1035,7 +1033,7 @@ else
 	end
 	-- TimeService.start() is an endless loop, so it is left out. ZoneService
 	-- starts its loop in a task that waits first, which is harmless here.
-	for _, name in { "ArenaService", "SwordService", "ZoneService", "AdminService", "NametagService", "LeaderboardService", "BankService", "OrbService", "AbilityService", "DataService" } do
+	for _, name in { "ArenaService", "SwordService", "ZoneService", "AdminService", "NametagService", "LeaderboardService", "BankService", "OrbService", "AbilityService", "ParkourService", "DataService" } do
 		if systems[name] and systems[name].start then
 			step(`{name}.start()`, function() systems[name].start() end)
 		end
@@ -2010,6 +2008,75 @@ if not runClient and not runBoot and workspace:FindFirstChild("Arena") then
 		assert(bad and bad:find("Usage"), `made-up kind: {bad}`)
 		assert(systems.ZoneService.spawnZone("Rainbow") == nil, "a rainbow zone appeared on its own")
 		assert(#systems.ZoneService.list() == count + 1, "a refused ring was added anyway")
+	end)
+
+	-- Parkour ------------------------------------------------------------------
+	local parkour = systems.ParkourService
+	step("parkour: straight past the swords, every jump possible, and a little hard", function()
+		assert(arena:FindFirstChild("Parkour"), "no parkour course")
+		local steps = parkour.steps()
+		assert(#steps >= 10 and #steps <= 20, `{#steps} steps: not a small course`)
+		local half = Config.ARENA.PLAZA_SIZE / 2
+		for index, st in steps do
+			assert(st.z < -half - 4, `step {index} is not past the plaza on the sword side`)
+			assert(math.abs(st.x) < 20, `step {index} strays off to the side`)
+		end
+
+		-- A default Roblox character: 7.2 studs of jump, 16 studs a second.
+		local gravity, jumpHeight, run = 196.2, 7.2, 16
+		local v0 = math.sqrt(2 * gravity * jumpHeight)
+		local real = 0
+		for index = 2, #steps do
+			local a, b = steps[index - 1], steps[index]
+			local rise = b.height - a.height
+			assert(rise < jumpHeight - 2, `step {index} is {rise} studs up: too high to reach`)
+			local air = (v0 + math.sqrt(v0 * v0 - 2 * gravity * math.max(rise, 0))) / gravity
+			local reach = run * air
+			local dx = math.max(0, math.abs(b.x - a.x) - (a.width + b.width) / 2)
+			local dz = math.max(0, math.abs(b.z - a.z) - (a.depth + b.depth) / 2)
+			local gap = math.sqrt(dx * dx + dz * dz)
+			assert(gap <= reach - 1.5, `jump {index} is {gap} studs: too far (a jump covers {reach})`)
+			if gap >= 3 then real += 1 end
+		end
+		assert(real >= 6, `only {real} real jumps: too easy`)
+
+		-- No step hangs low over another, where you would hit your head.
+		for i, a in steps do
+			for j, b in steps do
+				if i < j and math.abs(a.x - b.x) < (a.width + b.width) / 2 and math.abs(a.z - b.z) < (a.depth + b.depth) / 2 then
+					assert(math.abs(a.height - b.height) >= 9, `steps {i} and {j} stack too close`)
+				end
+			end
+		end
+		print(`  info  parkour: {#steps} steps, {real} real jumps, top {steps[#steps].height} studs up`)
+	end)
+
+	step("parkour: 20X on the top platform only, not on the snow below it", function()
+		local top = parkour.zoneCenter()
+		assert(top, "no zone on top of the parkour")
+		local climber, _, climberRoot = makePlayer("Climber", 11223)
+		players.PlayerAdded:Fire(climber)
+		place(climberRoot, top + V3.new(0, 3, 0))
+		assert(not arenaService.isSafe(climberRoot.Position), "the top counts as the safe zone")
+		assert(arenaService.isInArena(climberRoot.Position), "the top is outside the arena")
+		assert(time.multiplierFor(climber) == Config.PARKOUR.MULTIPLIER, `top pays {time.multiplierFor(climber)}x`)
+		place(climberRoot, V3.new(top.X, floorY + 3, top.Z))
+		assert(time.multiplierFor(climber) < Config.PARKOUR.MULTIPLIER, "the snow under the platform pays 20x")
+		place(climberRoot, arenaService.spawnCFrame().Position)
+	end)
+
+	step("parkour: time zones and orbs never turn up under the course", function()
+		local steps = parkour.steps()
+		for _ = 1, 400 do
+			local spot = arenaService.randomSpotInBand(0.3, 0.92, 4)
+			if spot then
+				for _, st in steps do
+					local dx = math.abs(spot.X - st.x) - st.width / 2
+					local dz = math.abs(spot.Z - st.z) - st.depth / 2
+					assert(dx > 2 or dz > 2, `a spot at ({math.floor(spot.X)}, {math.floor(spot.Z)}) is under the course`)
+				end
+			end
+		end
 	end)
 
 	-- Orbs ---------------------------------------------------------------------

@@ -1489,6 +1489,12 @@ function ArenaService.podiumCFrames(count: number): { CFrame }
 	return spots
 end
 
+-- Keeps time zones and orbs from appearing inside an area, such as under the
+-- parkour course. Treated the same as a tree.
+function ArenaService.reserve(position: Vector3, radius: number)
+	table.insert(pines, { position = position, radius = radius })
+end
+
 function ArenaService.arenaFolder(): Instance?
 	return workspace:FindFirstChild("Arena")
 end

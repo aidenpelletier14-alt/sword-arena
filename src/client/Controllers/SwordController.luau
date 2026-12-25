@@ -351,19 +351,38 @@ local function onActivated()
 	trySwing(kind)
 end
 
--- One auto click: a plain slash, only while the sword is out and off the
--- plaza. Auto clicks never count toward a double-click, so the auto clicker
--- does not turn into a stream of heavy strikes. Exposed for the smoke test.
-function SwordController.autoClick(): boolean
+-- The gap between the two clicks of the auto clicker's double-click: well
+-- inside the double-click window, well over the server's smallest gap.
+local AUTO_SECOND_CLICK = 0.15
+
+-- Whether both swings are ready again, so a full double-click can go through.
+local function bothReady(): boolean
+	local stats = equippedStats()
+	local now = os.clock()
+	return now - lastSlash >= stats.slashCooldown + COOLDOWN_MARGIN
+		and now - lastLunge >= stats.lungeCooldown + COOLDOWN_MARGIN
+end
+
+-- One go of the auto clicker: exactly what a person's double-click does --
+-- a normal click, then a second one straight after, which is the full heavy
+-- swing -- and only once both are ready again, so it never spams. Only while
+-- the sword is out and off the plaza. Returns whether it swung. Exposed for
+-- the smoke test.
+function SwordController.autoSwing(): boolean
 	if not SettingsController.get("autoClick") or standingSafe then
 		return false
 	end
 	local character = player.Character
 	local tool = if character then character:FindFirstChild("Sword") else nil
-	if not tool or not tool:IsA("Tool") then
+	if not tool or not tool:IsA("Tool") or not bothReady() then
 		return false
 	end
-	return trySwing("Slash")
+	if not trySwing("Slash") then
+		return false
+	end
+	task.wait(AUTO_SECOND_CLICK)
+	trySwing("Lunge")
+	return true
 end
 
 -- Tools already wired up. A sword passes through two watched containers --
@@ -452,17 +471,18 @@ function SwordController.start()
 		standingSafe = snapshot.safe or not snapshot.alive
 	end)
 
-	-- The auto clicker: clicks at the chosen rate, capped. Each click still
-	-- has to pass the sword's cooldown, here and again on the server.
+	-- The auto clicker: a double-click each time the sword is ready. Two
+	-- clicks, then a wait for the heavy strike to recharge, keeps it far
+	-- under the click cap; it also never starts a new one sooner than the
+	-- cap allows.
 	task.spawn(function()
+		local minimumGap = 2 / Config.SETTINGS.AUTO_CLICK_MAX_CPS
 		while true do
-			local cps = math.clamp(
-				tonumber(SettingsController.get("cps")) or 1,
-				1,
-				Config.SETTINGS.AUTO_CLICK_MAX_CPS
-			)
-			task.wait(1 / cps)
-			SwordController.autoClick()
+			task.wait(0.1)
+			local started = os.clock()
+			if SwordController.autoSwing() then
+				task.wait(math.max(0, minimumGap - (os.clock() - started)))
+			end
 		end
 	end)
 end

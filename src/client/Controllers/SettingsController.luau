@@ -34,7 +34,7 @@ local WIDTH, HEIGHT = 480, 496
 -- Where the pages start, under the title and the page tabs.
 local PAGE_TOP = 104
 
-export type Key = "fov" | "effects" | "hitboxes" | "autoClick" | "cps"
+export type Key = "fov" | "effects" | "hitboxes" | "autoClick"
 
 local SettingsController = {}
 
@@ -43,7 +43,6 @@ local values: { [string]: any } = {
 	effects = true,
 	hitboxes = false,
 	autoClick = false,
-	cps = SETTINGS.AUTO_CLICK_DEFAULT_CPS,
 }
 
 local listeners: { (string, any) -> () } = {}
@@ -90,8 +89,6 @@ function SettingsController.set(key: Key, value: any)
 			SETTINGS.FOV_MIN,
 			SETTINGS.FOV_MAX
 		)
-	elseif key == "cps" then
-		value = math.clamp(math.floor(tonumber(value) or 1), 1, SETTINGS.AUTO_CLICK_MAX_CPS)
 	else
 		value = value == true
 	end
@@ -443,11 +440,10 @@ local function build()
 		280,
 		96,
 		"Auto clicker",
-		`Swings for you while your sword is out. Max {SETTINGS.AUTO_CLICK_MAX_CPS} CPS; sword cooldowns still apply.`
+		"A click then a double-click: one full heavy swing each time your sword is ready. No spam."
 	)
 	autoNote.Size = UDim2.fromOffset(260, 46)
 	switch(auto, "autoClick")
-	stepper(auto, "cps", 1, " CPS", 56)
 
 	tab = HudController.makeTab(
 		gui,

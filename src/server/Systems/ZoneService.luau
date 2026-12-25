@@ -59,12 +59,39 @@ local WHERE: { [string]: string } = {
 --------------------------------------------------------------------------------
 
 -- The best multiplier at a point: the highest of any zone covering it, or 1.
+-- Zones that never expire, such as the one at the top of the parkour. Each
+-- counts only within `height` studs of its centre, so standing on the snow
+-- under a raised one earns nothing extra.
+type FixedZone = { center: Vector3, radius: number, height: number, multiplier: number }
+local fixed: { FixedZone } = {}
+
+function ZoneService.addFixedZone(
+	center: Vector3,
+	radius: number,
+	height: number,
+	multiplier: number
+)
+	table.insert(
+		fixed,
+		{ center = center, radius = radius, height = height, multiplier = multiplier }
+	)
+end
+
 function ZoneService.multiplierAt(position: Vector3): number
 	local best = 1
 	for _, zone in active do
 		local flat = Vector3.new(position.X - zone.center.X, 0, position.Z - zone.center.Z)
 		if flat.Magnitude <= zone.kind.radius and math.abs(position.Y - zone.center.Y) <= 12 then
 			best = math.max(best, zone.kind.multiplier)
+		end
+	end
+	for _, zone in fixed do
+		local flat = Vector3.new(position.X - zone.center.X, 0, position.Z - zone.center.Z)
+		if
+			flat.Magnitude <= zone.radius
+			and math.abs(position.Y - zone.center.Y) <= zone.height
+		then
+			best = math.max(best, zone.multiplier)
 		end
 	end
 	return best

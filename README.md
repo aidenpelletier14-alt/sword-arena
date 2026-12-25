@@ -37,6 +37,12 @@ Solo works: there are no rounds and no minimum player count.
   it. Banked time can't be taken, but it can't be spent either until you
   withdraw it. One rule: no deposits for 10 seconds after you are hit, so a
   fight you are losing can't be escaped by banking.
+- **The parkour** is straight past the sword stall, out through the north
+  gate: a short climb of floating presents and candy-cane beams to an ice
+  platform about 30 studs up. On top is a **20x time zone that never ends**,
+  and it pays only up there, not on the snow below. The landing spots are
+  small and two steps are narrow beams, but every jump is within a normal
+  Roblox jump. Fall off and you land in the snow.
 - **Time orbs** float over the snow now and then: every 15 seconds there is a
   30% chance one appears, up to four at once. Four colours, cheapest first:
   **white** (10 to 50), **green** (60 to 490), **purple** (500) and **black**
@@ -75,10 +81,10 @@ Solo works: there are no rounds and no minimum player count.
 - You get 3 seconds of spawn protection, dropped the moment you swing.
 - The **SETTINGS** tab, under SWORDS: field of view (up to 120), visual
   effects on or off (snowfall, trails, sparkles and flames; swings always
-  show), outlines round other players' hitboxes, and an **auto clicker** that
-  swings for you while your sword is out, at up to 3 clicks a second. Each
-  sword's cooldown still applies, here and on the server, so it is never
-  faster than clicking. Settings last for the visit.
+  show), outlines round other players' hitboxes, and an **auto clicker**. It
+  does what a double-click does -- a click, then a second click straight
+  after, one full heavy swing -- each time your sword is ready, and never
+  spams (never more than 3 clicks a second). Settings last for the visit.
 - **Phones and tablets** are supported. Tap to slash and double-tap for a
   heavy strike. On a touch screen the tabs are bigger and spaced out, the
   shop is wider, the kill feed moves to the top-left (out from under the
@@ -144,6 +150,7 @@ returns a table with `init` and/or `start`.
 | `server/Systems/TimeService` | Owns both balances, carried and banked: earning, spending, moving to and from the bank, handing a victim's time to their killer, and what a second is worth where you stand |
 | `server/Systems/BankService` | Deposits and withdrawals from the BANK tab, refusing deposits straight after a hit |
 | `server/Systems/OrbService` | Spawns time orbs on the snow and pays out the one you walk into |
+| `server/Systems/ParkourService` | Builds the parkour course past the sword stall and the 20x zone on top |
 | `server/Systems/AbilityService` | The Owner Sword's six abilities: checks the owner, the sword and cooldowns, then does the damage, pulling, freezing and teleporting |
 | `server/Systems/DataService` | Saving and loading: retries, one server at a time per save, autosave every minute, on leaving and at shutdown |
 | `server/Systems/ZoneService` | Spawns, counts down and clears the 2x and 3x time zones |

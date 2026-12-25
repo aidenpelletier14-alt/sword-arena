@@ -651,11 +651,10 @@ return table.freeze({
 		FOV_MIN = 50,
 		FOV_MAX = 120,
 		FOV_DEFAULT = 70,
-		-- The auto clicker clicks at most this many times a second, and each
-		-- sword's cooldown still applies, so it never swings faster than a
-		-- quick clicker could.
+		-- The auto clicker does a double-click -- a full heavy swing -- each time
+		-- the sword is ready, and never clicks more than this many times a
+		-- second.
 		AUTO_CLICK_MAX_CPS = 3,
-		AUTO_CLICK_DEFAULT_CPS = 3,
 	}),
 
 	-- Saving. Carried time, banked time, kills, and owned swords are kept
@@ -671,6 +670,14 @@ return table.freeze({
 		LOCK_STALE_SECONDS = 180,
 		LOAD_ATTEMPTS = 5,
 		SAVE_ATTEMPTS = 5,
+	}),
+
+	-- The parkour course past the sword stall: a climb of floating presents
+	-- and candy-cane beams to a platform with a zone that never ends.
+	PARKOUR = table.freeze({
+		MULTIPLIER = 20,
+		-- Radius of the zone on the top platform.
+		ZONE_RADIUS = 3.8,
 	}),
 
 	WORLD = table.freeze({
