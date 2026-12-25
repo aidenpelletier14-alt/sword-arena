@@ -307,6 +307,33 @@ return table.freeze({
 		MAX_AMOUNT = 1e12,
 	}),
 
+	-- The bank on the plaza. Time you carry is taken by whoever kills you;
+	-- banked time is safe. You have to walk to the bank to use it, so you
+	-- cannot bank mid-fight.
+	BANK = table.freeze({
+		-- How close you must stand to the bank counter, checked on the server.
+		RANGE = 16,
+		-- Smallest gap between two bank requests from one player.
+		MIN_REQUEST_GAP = 0.2,
+		-- Largest single deposit or withdrawal.
+		MAX_AMOUNT = 1e15,
+	}),
+
+	-- Saving. Carried time, banked time, kills, and owned swords are kept
+	-- between visits.
+	SAVE = table.freeze({
+		STORE_NAME = "SwordArenaPlayers_v1",
+		-- Studio playtests save to a separate store, so testing can never
+		-- touch real players' saves.
+		STUDIO_STORE_NAME = "SwordArenaPlayers_Studio_v1",
+		AUTOSAVE_SECONDS = 60,
+		-- A lock older than this belongs to a server that died without
+		-- releasing it, and can be taken over.
+		LOCK_STALE_SECONDS = 180,
+		LOAD_ATTEMPTS = 5,
+		SAVE_ATTEMPTS = 5,
+	}),
+
 	WORLD = table.freeze({
 		CLEAR_DEFAULT_BASEPLATE = true,
 	}),

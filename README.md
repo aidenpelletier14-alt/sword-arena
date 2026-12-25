@@ -2,7 +2,7 @@
 
 A free-for-all Christmas sword fighting game for Roblox. A snowfield under a
 glass dome, a safe spawn plaza in the middle, and time — earned out on the
-snow — to spend on better swords.
+snow — to spend on better swords, or to bank before someone takes it.
 
 Built with [Rojo](https://rojo.space): the Luau lives in `src/` as real files
 and syncs into Roblox Studio.
@@ -28,6 +28,17 @@ Solo works: there are no rounds and no minimum player count.
 - **Time** is your currency, shown in the gold panel at the top of the screen
   and over your head. You earn 1 for every second you spend alive out on the
   snow.
+- **Whoever kills you takes all the time you are carrying.** Leaving the game
+  within a few seconds of being hit counts too: the player who hit you gets
+  it. The kill feed shows how much changed hands.
+- **The bank** is the stone building with columns on the south side of the
+  plaza, left of the gate. Walk up to the counter and press **E** to open it:
+  deposit some or all of your time to keep it safe, withdraw it to spend it.
+  Banked time can't be taken, but it can't be spent either until you withdraw
+  it. The bank only works at the counter, so you can't bank mid-fight. Your
+  banked time shows under your time at the top of the screen.
+- **Progress saves.** Carried time, banked time, kills, the swords you own and
+  the one you were holding are all kept between visits.
 - **Time zones** appear on the snow as glowing rings with a sign counting down.
   Rolls happen every 15 seconds:
   - **Gold — 2x.** 25% a roll, around the candy canes, up to two at once, a
@@ -46,7 +57,8 @@ Solo works: there are no rounds and no minimum player count.
   by kills.
 - **Buy swords** at the pads along the back of the plaza (walk up and hold the
   prompt), or from the **SWORDS** tab on the right edge of the screen. Both go
-  through the same server-side check. Purchases last for the session.
+  through the same server-side check. Purchases are saved. Swords are paid
+  for with the time you carry, so withdraw from the bank first if you need to.
 - You get 3 seconds of spawn protection, dropped the moment you swing.
 
 ### The swords
@@ -77,19 +89,46 @@ returns a table with `init` and/or `start`.
 | --- | --- |
 | `server/Systems/ArenaService` | Builds the world — floor, plaza, gates, wall, roof, decorations — and owns the spawn and the safe-zone test |
 | `server/Systems/SwordService` | Builds the swords and plaza pads, validates swings, hit detection, damage, effects, purchases, kill credit |
-| `server/Systems/TimeService` | Owns the time balance: earning, spending, and what a second is worth where you stand |
+| `server/Systems/TimeService` | Owns both balances, carried and banked: earning, spending, moving to and from the bank, handing a victim's time to their killer, and what a second is worth where you stand |
+| `server/Systems/BankService` | Builds the bank on the plaza and handles deposits and withdrawals, checking the player is at the counter |
+| `server/Systems/DataService` | Saving and loading: retries, one server at a time per save, autosave every minute, on leaving and at shutdown |
 | `server/Systems/ZoneService` | Spawns, counts down and clears the 2x and 3x time zones |
 | `server/Systems/AdminService` | Owner chat commands, and who counts as the owner |
 | `server/Systems/NametagService` | The time and name tag over every player |
 | `server/Systems/LeaderboardService` | The TOP TIME and TOP KILLS boards on the plaza |
-| `server/Systems/StatsService` | Session-only leaderstats (Kills, Time) |
+| `server/Systems/StatsService` | The player list's Kills, Time and Bank columns |
 | `client/Controllers/SwordController` | Mouse input, the swing animation and trail, hit sparks and camera kick |
-| `client/Controllers/HudController` | Time balance, zone status, sword shop, kill feed |
+| `client/Controllers/HudController` | Time and bank balances, zone status, sword shop, kill feed |
+| `client/Controllers/BankController` | The bank panel: both balances, an amount box, deposit and withdraw buttons |
 | `client/Controllers/OwnerPanelController` | The OWNER tab and its five-tab panel, shown only to the owner |
 
-Only `TimeService` can create or destroy time. `SwordService` asks it to spend
-and treats a `false` return as "the purchase did not happen", so there is one
-place to audit the economy.
+Only `TimeService` can create, move or destroy time. `SwordService` asks it to
+spend and treats a `false` return as "the purchase did not happen";
+`BankService` asks it to move time to and from the bank; `DataService` hands
+it a loaded save. There is one place to audit the economy.
+
+### Saving
+
+`DataService` keeps one save per player in a DataStore and follows the usual
+rules for not losing progress:
+
+- Every load and save is retried, with growing waits between tries.
+- Every read-and-write is a single `UpdateAsync`.
+- **One server at a time owns a save.** Loading writes the server's id into
+  the save as a lock. A server that finds someone else's fresh lock does not
+  load, and asks the player to rejoin in a moment. A lock older than three
+  minutes belongs to a server that died, and is taken over. This is what stops
+  hopping servers from copying time.
+- **A save that failed to load is never written over.** In a live game the
+  player is asked to rejoin. In Studio they play on with saving off.
+- Saves happen every minute (spread out per player), when a player leaves,
+  and when the server shuts down (`BindToClose`).
+
+**Testing saving in Studio:** Studio can't reach DataStores until you turn on
+**Game Settings → Security → Enable Studio Access to API Services**. Until
+then, a yellow note in the top-left corner says saving is off, and nothing is
+saved. Studio tests use their own store (`SwordArenaPlayers_Studio_v1`), so
+testing in Studio never touches real players' saves.
 
 ### Why the client has no authority
 
@@ -160,7 +199,8 @@ else matches), several separated by commas (`bob,charlie`), or `me`, `all`,
 Nearly everything is in `src/shared/Config.luau`: every sword's damage,
 cooldowns, reach, cost, effects and proportions; time per second; how often
 zones appear, how long they last, how big they are and what they pay; arena
-size, plaza size and roof density; spawn protection.
+size, plaza size and roof density; spawn protection; the bank's reach; how
+often saves happen.
 
 ## The art
 
@@ -263,7 +303,18 @@ lune run tools/smoke.luau smoke.rbxl boot
   scans every part in the arena for a NaN transform. It checks there are no
   lamps, no fairy lights and no neon right round the spawn. It drives the
   owner panel's server side as the owner, as a stranger and with malformed
-  input.
+  input. Then the bank: it checks the building has its counter, prompt, vault
+  and sign and that nothing else on the plaza stands inside it; deposits,
+  withdraws and "all"; sends junk amounts and actions; and tries to bank from
+  the dais, the open snow, while dead and while loading. It lands a real
+  killing slash and checks the killer gets every carried second and the bank
+  is untouched, and that leaving mid-fight hands your time over. Then saving,
+  against an in-memory DataStore: a player leaves and rejoins and gets back
+  their time, bank, kills and swords; a Studio save that won't load is never
+  written over; and with two stand-in live servers, only one can load a save
+  at a time, a dead server's lock is taken over, the old server can't write
+  over the new one, a failed load asks the player to rejoin, and shutdown
+  saves everyone and releases their saves.
 - **client** builds the whole HUD, opens and closes the shop, and starts the
   sword controller. It then puts a sword in a stand-in player's hand, wires
   it up twice the way the Backpack and the character both do, clicks it, and
@@ -273,7 +324,11 @@ lune run tools/smoke.luau smoke.rbxl boot
   owner panel and works through it: the five tabs are there and in order,
   each shows only its page, every page's button says the right thing and
   sends the right action, BAN needs a player and two presses and refuses an
-  owner, and the status bar shows the server's reply.
+  owner, and the status bar shows the server's reply. Last, the bank panel:
+  amounts like 2,500, 2.5k and 1m parse and junk doesn't, it opens on the
+  server's word with both balances, every button sends exactly what it says,
+  the status line shows the server's answer, dying closes it, and the kill
+  feed shows the time that changed hands.
 - **boot** runs the real `init.server.luau`, with broken leftover modules
   planted in the place, and checks they are cleaned up and nothing is
   reported as an error.
@@ -283,8 +338,8 @@ intended, not that they look right.
 
 ## Known rough edges
 
-- Nothing is saved. Time, kills and unlocked swords all reset when a player
-  leaves, by design.
+- Renaming `SAVE.STORE_NAME` in Config starts everyone from zero. Don't
+  change it once players have progress.
 - Spawn protection is a plain ForceField, so a player who never swings is
   invulnerable until they do. The plaza is separate and always safe.
 - Each module is required in its own `pcall`, so one broken module cannot take

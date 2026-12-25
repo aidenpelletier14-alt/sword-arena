@@ -48,6 +48,7 @@ local requestSword: RemoteEvent
 
 local zoneLabel: TextLabel
 local timeLabel: TextLabel
+local bankLabel: TextLabel
 local multiplierLabel: TextLabel
 local noticeLabel: TextLabel
 local feedFrame: Frame
@@ -502,9 +503,32 @@ local function buildTop(gui: ScreenGui)
 	multiplierLabel.Visible = false
 	outline(multiplierLabel, Color3.fromRGB(40, 24, 10), 1.5)
 
+	-- What is safe in the bank, under what you carry. Carried time is taken
+	-- by whoever kills you; banked time is not.
+	local bankPill = block("BankPanel", gui, Color3.fromRGB(18, 22, 36))
+	bankPill.AnchorPoint = Vector2.new(0.5, 0)
+	bankPill.Position = UDim2.fromScale(0.5, 0.108)
+	bankPill.Size = UDim2.fromScale(0.13, 0.032)
+	bankPill.BackgroundTransparency = 0.15
+	corner(bankPill, 20)
+	local bankRing = Instance.new("UIStroke")
+	bankRing.Color = Color3.fromRGB(120, 200, 150)
+	bankRing.Thickness = 1.5
+	bankRing.Transparency = 0.3
+	bankRing.Parent = bankPill
+
+	bankLabel = label("Bank", bankPill)
+	bankLabel.AnchorPoint = Vector2.new(0.5, 0.5)
+	bankLabel.Position = UDim2.fromScale(0.5, 0.5)
+	bankLabel.Size = UDim2.fromScale(0.9, 0.78)
+	bankLabel.Font = Enum.Font.GothamBold
+	bankLabel.TextXAlignment = Enum.TextXAlignment.Center
+	bankLabel.TextColor3 = Color3.fromRGB(150, 230, 175)
+	bankLabel.Text = "🏦 BANK  0"
+
 	zoneLabel = label("Zone", gui)
 	zoneLabel.AnchorPoint = Vector2.new(0.5, 0)
-	zoneLabel.Position = UDim2.fromScale(0.5, 0.112)
+	zoneLabel.Position = UDim2.fromScale(0.5, 0.146)
 	zoneLabel.Size = UDim2.fromScale(0.16, 0.034)
 	zoneLabel.Font = Enum.Font.FredokaOne
 	zoneLabel.TextXAlignment = Enum.TextXAlignment.Center
@@ -513,7 +537,7 @@ local function buildTop(gui: ScreenGui)
 
 	noticeLabel = label("Notice", gui)
 	noticeLabel.AnchorPoint = Vector2.new(0.5, 0)
-	noticeLabel.Position = UDim2.fromScale(0.5, 0.155)
+	noticeLabel.Position = UDim2.fromScale(0.5, 0.188)
 	noticeLabel.Size = UDim2.fromScale(0.42, 0.036)
 	noticeLabel.TextColor3 = INK.gold
 	noticeLabel.Visible = false
@@ -587,6 +611,29 @@ local function build()
 		show()
 		ReplicatedStorage:GetAttributeChangedSignal("StartupErrors"):Connect(show)
 		player:GetAttributeChangedSignal("ClientStartupErrors"):Connect(show)
+
+		-- If Studio cannot reach DataStores, the game runs with saving off.
+		-- Say so, and say how to turn it on.
+		local saveNote = label("StudioSaveNote", gui)
+		saveNote.AnchorPoint = Vector2.new(0, 0)
+		saveNote.Position = UDim2.fromScale(0.01, 0.135)
+		saveNote.Size = UDim2.fromScale(0.3, 0.06)
+		saveNote.TextScaled = false
+		saveNote.TextSize = 14
+		saveNote.TextWrapped = true
+		saveNote.TextXAlignment = Enum.TextXAlignment.Left
+		saveNote.TextYAlignment = Enum.TextYAlignment.Top
+		saveNote.TextColor3 = INK.gold
+		saveNote.TextStrokeTransparency = 0.3
+		saveNote.Text = "SAVING IS OFF in this Studio test (Studio only).\n"
+			.. "To test saving: Game Settings > Security > Enable Studio Access to API Services."
+		saveNote.Visible = false
+
+		local function showSaveNote()
+			saveNote.Visible = player:GetAttribute("DataStatus") == "Off"
+		end
+		showSaveNote()
+		player:GetAttributeChangedSignal("DataStatus"):Connect(showSaveNote)
 	end
 
 	gui.Parent = player:WaitForChild("PlayerGui")
@@ -598,6 +645,7 @@ end
 
 local function onPlayerState(snapshot: Types.PlayerSnapshot)
 	timeLabel.Text = withCommas(snapshot.time)
+	bankLabel.Text = `🏦 BANK  {withCommas(snapshot.bank)}`
 
 	-- A small pulse each time the balance goes up.
 	if shownTime >= 0 and snapshot.time > shownTime then
@@ -670,7 +718,13 @@ local function onKillFeed(entry: Types.KillFeedEntry)
 	line.LayoutOrder = feedOrder
 	line.TextXAlignment = Enum.TextXAlignment.Left
 	line.TextStrokeTransparency = 0.5
-	line.Text = `{entry.killer} {verb} {entry.victim}`
+	local stolen = entry.stolen
+	local loot = if stolen and stolen > 0 then `  +{withCommas(stolen)} time` else ""
+	if entry.fled then
+		line.Text = `{entry.victim} fled from {entry.killer}{loot}`
+	else
+		line.Text = `{entry.killer} {verb} {entry.victim}{loot}`
+	end
 
 	if entry.killer == player.DisplayName then
 		line.TextColor3 = INK.good

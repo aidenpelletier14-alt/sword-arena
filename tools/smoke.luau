@@ -108,7 +108,9 @@ roblox.implementMethod("Model", "PivotTo", function(self, target)
 end)
 
 roblox.implementMethod("RunService", "IsServer", function() return not runClient end)
-roblox.implementMethod("RunService", "IsStudio", function() return true end)
+-- Studio unless a test says otherwise; DataService reads it once, on load.
+harnessIsStudio = true
+roblox.implementMethod("RunService", "IsStudio", function() return harnessIsStudio end)
 -- Players are whatever Player instances sit under the Players service.
 --
 -- Lune wraps an instance in a new userdata every time it is looked up, so two
@@ -125,7 +127,9 @@ function canonical(player)
 	return player
 end
 -- No other bodies in the way of a test swing: an empty overlap, a clear ray.
-roblox.implementMethod("Workspace", "GetPartBoundsInBox", function() return {} end)
+-- A test can put bodies in a swing's way by filling overlapResult.
+overlapResult = {}
+roblox.implementMethod("Workspace", "GetPartBoundsInBox", function() return overlapResult end)
 roblox.implementMethod("Workspace", "Raycast", function() return nil end)
 firedToAll = {} :: { { remote: string, args: { any } } }
 
@@ -155,7 +159,66 @@ roblox.implementMethod("Player", "Kick", function(self, reason)
 end)
 roblox.implementMethod("Player", "LoadCharacter", function() end)
 roblox.implementMethod("Humanoid", "EquipTool", function() end)
-roblox.implementMethod("RemoteEvent", "FireClient", function() end)
+-- Every FireClient call, so a test can see what one player was told.
+firedToClient = {} :: { { remote: string, player: string, args: { any } } }
+roblox.implementMethod("RemoteEvent", "FireClient", function(self, target, ...)
+	table.insert(firedToClient, { remote = self.Name, player = target.Name, args = { ... } })
+end)
+roblox.implementMethod("Humanoid", "TakeDamage", function(self, amount)
+	self.Health = math.max(0, self.Health - amount)
+end)
+-- Characters are matched by name: Lune hands out a fresh userdata per lookup.
+roblox.implementMethod("Players", "GetPlayerFromCharacter", function(self, model)
+	if not model then return nil end
+	local key = model:GetFullName()
+	for _, child in self:GetChildren() do
+		if child:IsA("Player") and child.Character and child.Character:GetFullName() == key then
+			return canonical(child)
+		end
+	end
+	return nil
+end)
+
+-- DataStores: one in-memory store per name. UpdateAsync hands the transform a
+-- copy, the way Roblox hands it a freshly decoded value, and keeps a copy of
+-- what comes back. Setting dataStoreFails makes every call error.
+fakeStores = {}
+dataStoreFails = false
+function deepCopy(value)
+	if type(value) ~= "table" then return value end
+	local out = {}
+	for k, v in value do out[k] = deepCopy(v) end
+	return out
+end
+roblox.implementMethod("DataStoreService", "GetDataStore", function(_, name)
+	local store = fakeStores[name]
+	if not store then
+		store = { data = {}, writes = 0 }
+		fakeStores[name] = store
+	end
+	return {
+		UpdateAsync = function(_, key, transform)
+			if dataStoreFails then error("harness: DataStore request failed") end
+			local result = transform(deepCopy(store.data[key]))
+			if result ~= nil then
+				store.data[key] = deepCopy(result)
+				store.writes += 1
+			end
+			return result
+		end,
+	}
+end)
+roblox.implementMethod("DataStoreService", "GetRequestBudgetForRequestType", function() return 100 end)
+closeHandlers = {}
+roblox.implementMethod("DataModel", "BindToClose", function(_, fn) table.insert(closeHandlers, fn) end)
+-- A Studio server has an empty JobId. Lune has no value for it at all.
+local okJob, errJob = pcall(function() (game :: any).JobId = "" end)
+if not okJob then print("harness: could not set JobId:", errJob) end
+local guidCount = 0
+roblox.implementMethod("HttpService", "GenerateGUID", function()
+	guidCount += 1
+	return `harness-server-{guidCount}`
+end)
 roblox.implementMethod("RemoteEvent", "FireAllClients", function(self, ...)
 	table.insert(firedToAll, { remote = self.Name, args = { ... } })
 end)
@@ -182,6 +245,7 @@ for _, pair in {
 	{ "GuiButton", "Activated" }, { "Tween", "Completed" },
 	{ "TextChatCommand", "Triggered" }, { "Player", "Chatted" }, { "Player", "CharacterAdded" },
 	{ "Instance", "Destroying" }, { "Tool", "Activated" }, { "Instance", "ChildAdded" },
+	{ "Humanoid", "Died" },
 } do
 	roblox.implementProperty(pair[1], pair[2], function(instance)
 		return signal(`{harnessId(instance)}::{pair[2]}`)
@@ -263,6 +327,18 @@ function requireModule(moduleScript)
 	local result = chunk()
 	cache[key] = result
 	return result
+end
+
+-- A separate copy of a module, with its own state, standing in for the same
+-- system on another server. Its requires still share this server's systems.
+function loadFresh(moduleScript, overrides)
+	local env = environment(moduleScript)
+	for key, value in overrides or {} do rawset(env, key, value) end
+	local chunk = luau.load(moduleScript.Source, {
+		debugName = moduleScript:GetFullName() .. " (copy)",
+		environment = env,
+	})
+	return chunk()
 end
 
 --------------------------------------------------------------------------------
@@ -563,6 +639,96 @@ elseif runClient then
 		assert(text:find("Kicked Bob") and text:sub(1, 3) == "✓", "status bar did not update")
 	end)
 
+	-- The bank panel.
+	local bankController
+	step("require BankController, init() and start()", function()
+		bankController = requireModule(controllers:FindFirstChild("BankController"))
+		bankController.init()
+		bankController.start()
+	end)
+	local bankGui = playerGui:FindFirstChild("SwordArenaBank")
+	local bankPanel = bankGui and bankGui:FindFirstChild("Panel")
+	local remotesFolder = game:GetService("ReplicatedStorage"):FindFirstChild("Remotes")
+	local function lastBankRequest()
+		local found
+		for _, call in firedToServer do
+			if call.remote == "RequestBank" then found = call.args end
+		end
+		return found
+	end
+	local function snapshot(carried, banked, alive)
+		return { time = carried, bank = banked, multiplier = 1, alive = alive, safe = true, owned = { "Regular" }, equipped = "Regular" }
+	end
+
+	step("bank amounts: 2,500 / 2.5k / 1m parse; junk does not", function()
+		assert(bankController.parseAmount("2,500") == 2500, "2,500")
+		assert(bankController.parseAmount("2.5k") == 2500, "2.5k")
+		assert(bankController.parseAmount("1m") == 1000000, "1m")
+		assert(bankController.parseAmount(" 40 ") == 40, "spaces")
+		for _, junk in { "", "abc", "0", "-5", "1e9", "5x", "0.2" } do
+			assert(bankController.parseAmount(junk) == nil, `parsed "{junk}"`)
+		end
+	end)
+
+	step("the bank panel opens when the server says so, and shows both balances", function()
+		assert(bankPanel and not bankPanel.Visible, "bank panel missing or open at start")
+		hud.setShopOpen(true)
+		remotesFolder:FindFirstChild("BankOpen").OnClientEvent:Fire()
+		assert(bankPanel.Visible and bankController.isOpen(), "panel did not open")
+		remotesFolder:FindFirstChild("PlayerState").OnClientEvent:Fire(snapshot(1234, 5678, true))
+		local onYou = bankPanel:FindFirstChild("OnYou"):FindFirstChild("Value").Text
+		local inBank = bankPanel:FindFirstChild("InBank"):FindFirstChild("Value").Text
+		assert(onYou == "1,234" and inBank == "5,678", `cards read {onYou} / {inBank}`)
+		local hudGui = playerGui:FindFirstChild("SwordArenaHud")
+		local pill = hudGui:FindFirstChild("BankPanel"):FindFirstChild("Bank").Text
+		assert(pill:find("5,678"), `HUD bank line reads "{pill}"`)
+	end)
+
+	step("bank buttons send exactly what was asked", function()
+		local box = bankPanel:FindFirstChild("Amount")
+		box.Text = ""
+		local before = #firedToServer
+		bankPanel:FindFirstChild("DepositButton").Activated:Fire()
+		assert(#firedToServer == before, "sent a request with no amount")
+		assert(bankPanel:FindFirstChild("Status").Text:find("Type an amount"), "no hint for an empty amount")
+
+		bankPanel:FindFirstChild("Chip_1k").Activated:Fire()
+		box.Text = "2k"
+		bankController.setOpen(true) -- refreshes the button captions
+		assert(bankPanel:FindFirstChild("DepositButton").Text == "DEPOSIT 2,000", "deposit caption")
+		bankPanel:FindFirstChild("DepositButton").Activated:Fire()
+		local args = lastBankRequest()
+		assert(args and args[1] == "deposit" and args[2] == 2000, "deposit 2k not sent")
+		bankPanel:FindFirstChild("WithdrawAll").Activated:Fire()
+		args = lastBankRequest()
+		assert(args[1] == "withdraw" and args[2] == "all", "withdraw all not sent")
+		bankPanel:FindFirstChild("DepositAll").Activated:Fire()
+		args = lastBankRequest()
+		assert(args[1] == "deposit" and args[2] == "all", "deposit all not sent")
+	end)
+
+	step("the server's answer shows in the status line; dying closes the panel", function()
+		remotesFolder:FindFirstChild("BankReply").OnClientEvent:Fire("Deposited 2,000 time.", true)
+		local text = bankPanel:FindFirstChild("Status").Text
+		assert(text:sub(1, 3) == "✓" and text:find("Deposited"), `status "{text}"`)
+		remotesFolder:FindFirstChild("PlayerState").OnClientEvent:Fire(snapshot(0, 7678, false))
+		assert(not bankPanel.Visible, "panel stayed open after dying")
+	end)
+
+	step("kill feed shows the time that changed hands", function()
+		remotesFolder:FindFirstChild("KillFeed").OnClientEvent:Fire({ killer = "Raider", victim = "Bob", kind = "Slash", stolen = 1234 })
+		remotesFolder:FindFirstChild("KillFeed").OnClientEvent:Fire({ killer = "Raider", victim = "Runner", kind = "Slash", stolen = 500, fled = true })
+		local feed = playerGui:FindFirstChild("SwordArenaHud"):FindFirstChild("KillFeed")
+		local lines = {}
+		for _, child in feed:GetChildren() do
+			if child:IsA("TextLabel") then table.insert(lines, child.Text) end
+		end
+		local all = table.concat(lines, " | ")
+		print(`  info  feed: {all}`)
+		assert(all:find("Raider slashed Bob  %+1,234 time"), "no loot in the kill line")
+		assert(all:find("Runner fled from Raider  %+500 time"), "no 'fled' line")
+	end)
+
 	local count = 0
 	for _, d in playerGui:GetDescendants() do count += 1 end
 	print(`  info  {count} GUI instances built`)
@@ -571,7 +737,7 @@ else
 	local Systems = game:GetService("ServerScriptService"):FindFirstChild("Server"):FindFirstChild("Systems")
 	step("Remotes.build()", function() Remotes.build() end)
 
-	local names = { "StatsService", "ArenaService", "ZoneService", "TimeService", "SwordService", "AdminService", "NametagService", "LeaderboardService" }
+	local names = { "StatsService", "ArenaService", "ZoneService", "TimeService", "SwordService", "AdminService", "NametagService", "LeaderboardService", "BankService", "DataService" }
 	for _, name in names do
 		step(`require {name}`, function() systems[name] = requireModule(Systems:FindFirstChild(name)) end)
 	end
@@ -582,7 +748,7 @@ else
 	end
 	-- TimeService.start() is an endless loop, so it is left out. ZoneService
 	-- starts its loop in a task that waits first, which is harmless here.
-	for _, name in { "ArenaService", "SwordService", "ZoneService", "AdminService", "NametagService", "LeaderboardService" } do
+	for _, name in { "ArenaService", "SwordService", "ZoneService", "AdminService", "NametagService", "LeaderboardService", "BankService", "DataService" } do
 		if systems[name] and systems[name].start then
 			step(`{name}.start()`, function() systems[name].start() end)
 		end
@@ -1091,6 +1257,363 @@ if not runClient and not runBoot and workspace:FindFirstChild("Arena") then
 		assert(display:FindFirstChild("GuardArmL1") == nil, "Void sword should not have curved arms")
 		print(`  info  Void sword: {cracks} crack segments`)
 		assert(cracks >= 6, "Void sword has too few cracks")
+	end)
+end
+
+if not runClient and not runBoot and workspace:FindFirstChild("Arena") then
+	print("== bank and saving ==")
+	local players = game:GetService("Players")
+	local Config = requireModule(Shared:FindFirstChild("Config"))
+	local time = systems.TimeService
+	local bank = systems.BankService
+	local data = systems.DataService
+	local swordService = systems.SwordService
+	local stats = systems.StatsService
+	local arenaService = systems.ArenaService
+	local remotes = game:GetService("ReplicatedStorage"):FindFirstChild("Remotes")
+	local arena = workspace:FindFirstChild("Arena")
+	local bankModel = arena:FindFirstChild("Bank")
+	local V3 = roblox.Vector3
+
+	local function studioStore() return fakeStores[Config.SAVE.STUDIO_STORE_NAME] end
+
+	-- A player with a simple character, standing at the origin.
+	local function makePlayer(name, userId)
+		local p = Instance.new("Player")
+		p.Name = name
+		pcall(function() (p :: any).UserId = userId end)
+		pcall(function() (p :: any).DisplayName = name end)
+		p.Parent = players
+		local backpack = Instance.new("Backpack")
+		backpack.Parent = p
+		local character = Instance.new("Model")
+		character.Name = `{name}Character`
+		for _, partName in { "HumanoidRootPart", "UpperTorso", "Head" } do
+			local part = Instance.new("Part")
+			part.Name = partName
+			part.Size = V3.new(2, 2, 1)
+			part.CFrame = roblox.CFrame.new(0, 505, 0)
+			part.Position = V3.new(0, 505, 0)
+			part.Parent = character
+		end
+		local humanoid = Instance.new("Humanoid")
+		humanoid.MaxHealth = 100
+		humanoid.Health = 100
+		humanoid.Parent = character
+		character.Parent = workspace
+		pcall(function() (p :: any).Character = character end)
+		return canonical(p), character, character:FindFirstChild("HumanoidRootPart"), humanoid
+	end
+	local function place(root, position)
+		root.CFrame = roblox.CFrame.new(position)
+		root.Position = position
+	end
+	local function dropShield(character)
+		local shield = character:FindFirstChildOfClass("ForceField")
+		if shield then shield:Destroy() end
+	end
+	local function toldCount(remoteName, playerName)
+		local n = 0
+		for _, call in firedToClient do
+			if call.remote == remoteName and call.player == playerName then n += 1 end
+		end
+		return n
+	end
+	local function lastFeed()
+		local entry
+		for _, call in firedToAll do
+			if call.remote == "KillFeed" then entry = call.args[1] end
+		end
+		return entry
+	end
+
+	step("the bank stands on the plaza: counter, prompt, vault and sign", function()
+		assert(bankModel, "no Bank in the arena")
+		for _, needed in { "Plinth", "BackWall", "SideWall", "Column", "Beam", "Pediment", "RoofSnow", "VaultDoor", "VaultHub", "Counter", "BankCounter", "SignBoard", "Wreath" } do
+			assert(bankModel:FindFirstChild(needed), `the bank is missing {needed}`)
+		end
+		local prompt = bankModel:FindFirstChild("BankCounter"):FindFirstChild("BankPrompt")
+		assert(prompt and prompt:GetAttribute("BankPrompt") == true, "no bank prompt on the counter")
+		local label = bankModel:FindFirstChild("SignBoard"):FindFirstChildOfClass("SurfaceGui"):FindFirstChildOfClass("TextLabel")
+		assert(label.Text == "BANK", `sign reads "{label.Text}"`)
+		local counter = bankModel:FindFirstChild("BankCounter").CFrame.Position
+		assert(arenaService.isSafe(counter), "the bank counter is outside the safe zone")
+		local wedges = 0
+		for _, child in bankModel:GetChildren() do
+			if child.Name == "Pediment" then
+				assert(child:IsA("WedgePart"), "the pediment is not made of wedges")
+				wedges += 1
+			end
+		end
+		assert(wedges == 2, `pediment has {wedges} wedges`)
+		local parts = 0
+		for _, d in bankModel:GetDescendants() do if d:IsA("BasePart") then parts += 1 end end
+		print(`  info  bank: {parts} parts, counter at ({math.floor(counter.X)}, {math.floor(counter.Z)})`)
+	end)
+
+	step("nothing else on the plaza stands inside the bank", function()
+		local minX, maxX, minZ, maxZ = math.huge, -math.huge, math.huge, -math.huge
+		for _, d in bankModel:GetDescendants() do
+			if d:IsA("BasePart") then
+				local half = d.Size / 2
+				for _, sx in { -1, 1 } do for _, sy in { -1, 1 } do for _, sz in { -1, 1 } do
+					local corner = d.CFrame * V3.new(half.X * sx, half.Y * sy, half.Z * sz)
+					minX, maxX = math.min(minX, corner.X), math.max(maxX, corner.X)
+					minZ, maxZ = math.min(minZ, corner.Z), math.max(maxZ, corner.Z)
+				end end end
+			end
+		end
+		local plinth = bankModel:FindFirstChild("Plinth")
+		local floorY = plinth.CFrame.Position.Y - plinth.Size.Y / 2
+		local clashes = {}
+		for _, d in arena:GetDescendants() do
+			if d:IsA("BasePart") and not d:IsDescendantOf(bankModel) then
+				local p = d.CFrame.Position
+				if p.X > minX - 0.5 and p.X < maxX + 0.5 and p.Z > minZ - 0.5 and p.Z < maxZ + 0.5
+					and p.Y > floorY + 0.3 and p.Y < floorY + 20 then
+					table.insert(clashes, d.Name)
+				end
+			end
+		end
+		print(`  info  bank footprint x {math.floor(minX)}..{math.floor(maxX)}, z {math.floor(minZ)}..{math.floor(maxZ)}`)
+		assert(#clashes == 0, `inside the bank: {table.concat(clashes, ", ")}`)
+	end)
+
+	local saver, saverChar, saverRoot, saverHum = makePlayer("Saver", 4242)
+	local counter = bankModel:FindFirstChild("BankCounter").CFrame.Position
+	local atCounter = V3.new(counter.X, counter.Y + 0.5, counter.Z - 3)
+
+	step("joining loads a new player's save and takes the lock", function()
+		players.PlayerAdded:Fire(saver)
+		assert(saver:GetAttribute("DataStatus") == "Saved", `status is {saver:GetAttribute("DataStatus")}`)
+		assert(data.isLoaded(saver), "not loaded")
+		assert(not time.isLoading(saver), "still marked as loading")
+		local record = studioStore().data["player_4242"]
+		assert(record and record.lock and record.lock.server, "the save was not locked")
+	end)
+
+	step("deposit, withdraw, and all, at the counter", function()
+		place(saverRoot, atCounter)
+		time.setTotal(saver, 1000)
+		local msg, ok = bank.handle(saver, "deposit", 400)
+		assert(ok, msg)
+		assert(time.totalFor(saver) == 600 and time.bankFor(saver) == 400, "deposit 400 did not move 400")
+		msg, ok = bank.handle(saver, "deposit", 10000)
+		assert(not ok and msg:find("only have 600"), `overdraw: {msg}`)
+		msg, ok = bank.handle(saver, "deposit", "all")
+		assert(ok and time.totalFor(saver) == 0 and time.bankFor(saver) == 1000, `deposit all: {msg}`)
+		msg, ok = bank.handle(saver, "withdraw", 250)
+		assert(ok and time.totalFor(saver) == 250 and time.bankFor(saver) == 750, `withdraw: {msg}`)
+		msg, ok = bank.handle(saver, "withdraw", 751)
+		assert(not ok and msg:find("only have 750"), `over-withdraw: {msg}`)
+		print(`  info  {msg}`)
+	end)
+
+	step("junk amounts and actions change nothing", function()
+		for _, junk in { 0 / 0, -5, 0, 0.5, math.huge, -math.huge, "lots", "1e9", {}, true } do
+			local msg, ok = bank.handle(saver, "deposit", junk)
+			assert(not ok, `accepted {tostring(junk)}: {msg}`)
+		end
+		local _, okNil = bank.handle(saver, "deposit", nil)
+		assert(not okNil, "accepted no amount")
+		local _, okSteal = bank.handle(saver, "steal", 100)
+		assert(not okSteal, "accepted a made-up action")
+		local _, okNumber = bank.handle(saver, 7, 100)
+		assert(not okNumber, "accepted a number as the action")
+		assert(time.totalFor(saver) == 250 and time.bankFor(saver) == 750, "junk moved time")
+	end)
+
+	step("the bank refuses you away from the counter, off the plaza, or dead", function()
+		place(saverRoot, arenaService.spawnCFrame().Position)
+		local msg, ok = bank.handle(saver, "deposit", 10)
+		assert(not ok and msg:find("Walk up"), `on the dais: {msg}`)
+		place(saverRoot, V3.new(0, 503, 150))
+		_, ok = bank.handle(saver, "deposit", 10)
+		assert(not ok, "banked from the open snow")
+		place(saverRoot, atCounter)
+		saverHum.Health = 0
+		_, ok = bank.handle(saver, "deposit", 10)
+		assert(not ok, "a dead player banked")
+		saverHum.Health = 100
+		time.setLoading(saver, true)
+		msg, ok = bank.handle(saver, "deposit", 10)
+		assert(not ok and msg:find("loading"), `while loading: {msg}`)
+		time.setLoading(saver, false)
+		assert(time.totalFor(saver) == 250 and time.bankFor(saver) == 750, "a refused request moved time")
+	end)
+
+	step("the counter's prompt opens the panel, but only up close", function()
+		local prompt = bankModel:FindFirstChild("BankCounter"):FindFirstChild("BankPrompt")
+		local service = game:GetService("ProximityPromptService")
+		local before = toldCount("BankOpen", "Saver")
+		place(saverRoot, atCounter)
+		service.PromptTriggered:Fire(prompt, saver)
+		assert(toldCount("BankOpen", "Saver") == before + 1, "panel not opened at the counter")
+		place(saverRoot, V3.new(0, 503, 150))
+		service.PromptTriggered:Fire(prompt, saver)
+		assert(toldCount("BankOpen", "Saver") == before + 1, "panel opened from far away")
+		place(saverRoot, atCounter)
+	end)
+
+	step("requests over the remote are answered, and spam is dropped", function()
+		taskLib.wait(0.25)
+		local requestBank = remotes:FindFirstChild("RequestBank")
+		local before = toldCount("BankReply", "Saver")
+		requestBank.OnServerEvent:Fire(saver, "deposit", 50)
+		requestBank.OnServerEvent:Fire(saver, "deposit", 50)
+		assert(toldCount("BankReply", "Saver") == before + 1, "spam was not dropped")
+		assert(time.totalFor(saver) == 200 and time.bankFor(saver) == 800, "remote deposit wrong")
+	end)
+
+	-- An attacker out on the snow, with a sword in hand.
+	local raider, raiderChar, raiderRoot = makePlayer("Raider", 5151)
+	players.PlayerAdded:Fire(raider)
+	local spot = arenaService.randomOpenSpot(10)
+
+	step("a kill hands the killer everything the victim carried; the bank is safe", function()
+		local tool = raider:FindFirstChildOfClass("Backpack"):FindFirstChild("Sword")
+		assert(tool, "the raider has no sword")
+		tool.Parent = raiderChar
+		dropShield(saverChar)
+		place(raiderRoot, spot + V3.new(0, 3, 0))
+		place(saverRoot, spot + V3.new(0, 3, -3))
+		time.setTotal(saver, 1234)
+		local bankBefore = time.bankFor(saver)
+		local raiderBefore = time.totalFor(raider)
+		saverHum.Health = 20
+
+		overlapResult = { saverRoot }
+		remotes:FindFirstChild("RequestSwing").OnServerEvent:Fire(raider, "Slash")
+		overlapResult = {}
+		assert(saverHum.Health <= 0, `the slash did not kill (health {saverHum.Health})`)
+		saverHum.Died:Fire()
+
+		assert(time.totalFor(raider) == raiderBefore + 1234, `raider got {time.totalFor(raider) - raiderBefore}`)
+		assert(time.totalFor(saver) == 0, "the victim kept carried time")
+		assert(time.bankFor(saver) == bankBefore, "the kill touched the bank")
+		assert(stats.killsFor(raider) == 1, "the kill was not counted")
+		local entry = lastFeed()
+		assert(entry and entry.stolen == 1234 and entry.killer == "Raider", "kill feed has no loot")
+		print(`  info  Raider took 1,234; Saver kept {time.bankFor(saver)} in the bank`)
+	end)
+
+	step("leaving mid-fight hands your carried time to the attacker", function()
+		local runner, runnerChar, runnerRoot = makePlayer("Runner", 6161)
+		players.PlayerAdded:Fire(runner)
+		dropShield(runnerChar)
+		place(runnerRoot, spot + V3.new(0, 3, -3))
+		time.setTotal(runner, 500)
+		taskLib.wait(0.6)
+		overlapResult = { runnerRoot }
+		remotes:FindFirstChild("RequestSwing").OnServerEvent:Fire(raider, "Slash")
+		overlapResult = {}
+		local before = time.totalFor(raider)
+		data.leave(runner)
+		assert(time.totalFor(raider) == before + 500, `raider got {time.totalFor(raider) - before}`)
+		local record = studioStore().data["player_6161"]
+		assert(record.carried == 0 and record.lock == nil, "the runner's save kept the time, or stayed locked")
+		local entry = lastFeed()
+		assert(entry and entry.fled and entry.stolen == 500, "no 'fled' line in the kill feed")
+	end)
+
+	local back
+	step("leaving saves time, bank, kills and swords; rejoining brings them back", function()
+		saverHum.Health = 100
+		place(saverRoot, atCounter)
+		time.grant(saver, 500)
+		remotes:FindFirstChild("RequestSword").OnServerEvent:Fire(saver, "Fire")
+		assert(table.find(swordService.ownedList(saver), "Fire"), "could not buy the Fire sword")
+		time.grant(saver, 321)
+		stats.addKill(saver)
+		stats.addKill(saver)
+		local carried, banked, kills = time.totalFor(saver), time.bankFor(saver), stats.killsFor(saver)
+
+		data.leave(saver)
+		saver.Parent = nil
+		local record = studioStore().data["player_4242"]
+		assert(record.version == 1, "no version")
+		assert(record.carried == carried and record.bank == banked, `saved {record.carried}/{record.bank}, had {carried}/{banked}`)
+		assert(record.kills == kills, "kills not saved")
+		assert(table.find(record.owned, "Fire") and record.equipped == "Fire", "swords not saved")
+		assert(record.lock == nil, "the lock was not released")
+
+		back = makePlayer("SaverAgain", 4242)
+		players.PlayerAdded:Fire(back)
+		assert(back:GetAttribute("DataStatus") == "Saved", "rejoin did not load")
+		assert(time.totalFor(back) == carried, `carried {time.totalFor(back)}, saved {carried}`)
+		assert(time.bankFor(back) == banked, `bank {time.bankFor(back)}, saved {banked}`)
+		assert(stats.killsFor(back) == kills, "kills not restored")
+		assert(table.find(swordService.ownedList(back), "Fire"), "Fire sword not restored")
+		assert(swordService.equippedFor(back) == "Fire", "not holding the Fire sword again")
+		print(`  info  rejoined with {carried} carried, {banked} banked, {kills} kills, Fire sword`)
+	end)
+
+	step("in Studio, a save that won't load means saving is off, never overwritten", function()
+		local ghost = makePlayer("Ghost", 7171)
+		studioStore().data["player_7171"] = { version = 1, carried = 99999, bank = 5, kills = 0, owned = {}, equipped = "Regular" }
+		dataStoreFails = true
+		players.PlayerAdded:Fire(ghost)
+		dataStoreFails = false
+		assert(ghost:GetAttribute("DataStatus") == "Off", `status {ghost:GetAttribute("DataStatus")}`)
+		assert(not time.isLoading(ghost) and not data.isLoaded(ghost), "ghost is stuck loading, or loaded")
+		time.grant(ghost, 10)
+		data.leave(ghost)
+		assert(studioStore().data["player_7171"].carried == 99999, "the real save was overwritten")
+	end)
+
+	-- Two more servers, live (not Studio), sharing the live store.
+	local fastTask = setmetatable({ wait = function() return 0 end }, { __index = taskLib })
+	local module = game:GetService("ServerScriptService"):FindFirstChild("Server"):FindFirstChild("Systems"):FindFirstChild("DataService")
+	harnessIsStudio = false
+	local liveA = loadFresh(module, { task = fastTask })
+	local liveB = loadFresh(module, { task = fastTask })
+	harnessIsStudio = true
+	liveA.init()
+	liveB.init()
+	local function liveStore() return fakeStores[Config.SAVE.STORE_NAME] end
+
+	local hopper
+	step("live: one server at a time owns a save", function()
+		hopper = makePlayer("Hopper", 8181)
+		liveA.join(hopper)
+		assert(hopper:GetAttribute("DataStatus") == "Saved", "server A did not load")
+		local again = makePlayer("HopperAgain", 8181)
+		liveB.join(again)
+		assert(kicked["HopperAgain"] and kicked["HopperAgain"]:find("still saving"), `kick: {kicked["HopperAgain"]}`)
+		assert(not liveB.isLoaded(again), "server B loaded a locked save")
+	end)
+
+	step("live: a lock left by a dead server is taken over", function()
+		liveStore().data["player_8181"].lock.at = os.time() - 1000
+		local third = makePlayer("HopperThird", 8181)
+		liveB.join(third)
+		assert(third:GetAttribute("DataStatus") == "Saved" and liveB.isLoaded(third), "stale lock not taken over")
+	end)
+
+	step("live: the old server will not save over the new owner", function()
+		time.grant(hopper, 5000)
+		assert(liveA.saveNow(hopper) == false, "the old server saved anyway")
+		assert(liveStore().data["player_8181"].carried ~= time.totalFor(hopper), "the save was overwritten")
+	end)
+
+	step("live: a save that fails to load asks the player to rejoin", function()
+		local unlucky = makePlayer("Unlucky", 9191)
+		dataStoreFails = true
+		liveB.join(unlucky)
+		dataStoreFails = false
+		assert(kicked["Unlucky"] and kicked["Unlucky"]:find("couldn't be loaded"), `kick: {kicked["Unlucky"]}`)
+		assert(liveStore().data["player_9191"] == nil, "something was written for a failed load")
+	end)
+
+	step("shutdown saves everyone still here and releases their saves", function()
+		time.grant(back, 77)
+		local expected = time.totalFor(back)
+		assert(#closeHandlers >= 1, "nothing bound to close")
+		for _, handler in closeHandlers do handler() end
+		local record = studioStore().data["player_4242"]
+		assert(record.carried == expected, `saved {record.carried}, had {expected}`)
+		assert(record.lock == nil, "the lock was not released at shutdown")
+		assert(data.pendingSaves() == 0, "saves still pending")
 	end)
 end
 end

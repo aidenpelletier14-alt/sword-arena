@@ -13,8 +13,10 @@ export type SwordId = Config.SwordId
 -- changes. One payload rather than four remotes keeps the client's picture
 -- internally consistent.
 export type PlayerSnapshot = {
-	-- Time currency banked this session.
+	-- Time carried: spendable, and taken by whoever kills you.
 	time: number,
+	-- Time in the bank: safe, but has to be withdrawn at the bank to spend.
+	bank: number,
 	-- Ring multiplier being earned right now (1, 2 or 3).
 	multiplier: number,
 	alive: boolean,
@@ -29,6 +31,12 @@ export type KillFeedEntry = {
 	killer: string,
 	victim: string,
 	kind: SwingKind,
+	-- Time the killer took from the victim, if any.
+	stolen: number?,
+	-- True when the victim left the game mid-fight rather than died.
+	fled: boolean?,
 }
+
+export type BankAction = "deposit" | "withdraw"
 
 return nil

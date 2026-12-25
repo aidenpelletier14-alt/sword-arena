@@ -16,6 +16,7 @@ local Config = require(Shared:WaitForChild("Config"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 local Types = require(Shared:WaitForChild("Types"))
 local Character = require(Shared:WaitForChild("Util"):WaitForChild("Character"))
+local Format = require(Shared:WaitForChild("Util"):WaitForChild("Format"))
 
 local ArenaService = require(script.Parent:WaitForChild("ArenaService"))
 local StatsService = require(script.Parent:WaitForChild("StatsService"))
@@ -115,6 +116,7 @@ local function pushState(player: Player)
 
 	local snapshot: Types.PlayerSnapshot = {
 		time = math.floor(TimeService.totalFor(player)),
+		bank = math.floor(TimeService.bankFor(player)),
 		multiplier = TimeService.multiplierFor(player),
 		alive = Character.isAlive(player.Character),
 		safe = (function(): boolean
@@ -125,6 +127,50 @@ local function pushState(player: Player)
 		equipped = chosenSword[player] or Config.DEFAULT_SWORD,
 	}
 	playerState:FireClient(player, snapshot)
+end
+
+--------------------------------------------------------------------------------
+-- Saved swords
+--------------------------------------------------------------------------------
+
+-- What DataService saves: the ids of every sword the player owns, sorted.
+function SwordService.ownedList(player: Player): { string }
+	local list: { string } = {}
+	for id, has in ownedBy(player) do
+		if has then
+			table.insert(list, id)
+		end
+	end
+	table.sort(list)
+	return list
+end
+
+function SwordService.equippedFor(player: Player): string
+	return chosenSword[player] or Config.DEFAULT_SWORD
+end
+
+-- Applies a loaded save: adds the swords it lists (ids this game does not
+-- know are ignored) and equips the one it was holding, if it is owned.
+function SwordService.loadOwned(player: Player, ids: { string }, equipped: string)
+	local set = ownedBy(player)
+	for _, id in ids do
+		if byId[id] then
+			set[id] = true
+		end
+	end
+
+	if byId[equipped] and set[equipped] then
+		chosenSword[player] = equipped
+		if Character.isAlive(player.Character) then
+			SwordService.giveSword(player)
+		end
+	end
+
+	-- Before init() the remote does not exist yet; the first CharacterAdded
+	-- pushes state anyway.
+	if playerState then
+		pushState(player)
+	end
 end
 
 --------------------------------------------------------------------------------
@@ -877,7 +923,17 @@ local function equipOrBuy(player: Player, id: string)
 		-- Price comes from Config, never from the client.
 		if not TimeService.trySpend(player, stats.cost) then
 			local short = stats.cost - math.floor(TimeService.totalFor(player))
-			notice:FireClient(player, `Need {short} more time for the {stats.displayName}`)
+			if TimeService.bankFor(player) >= short then
+				notice:FireClient(
+					player,
+					`Need {Format.commas(short)} more time on you. Withdraw it at the bank.`
+				)
+			else
+				notice:FireClient(
+					player,
+					`Need {Format.commas(short)} more time for the {stats.displayName}`
+				)
+			end
 			return
 		end
 
@@ -1099,10 +1155,56 @@ local function onDied(victim: Player)
 
 	StatsService.addKill(killer)
 
+	-- The killer takes everything the victim was carrying. Banked time is
+	-- safe.
+	local stolen = TimeService.takeAll(victim, killer)
+	if stolen > 0 then
+		notice:FireClient(killer, `+{Format.commas(stolen)} time from {victim.DisplayName}`)
+		notice:FireClient(
+			victim,
+			`{killer.DisplayName} took your {Format.commas(stolen)} time. Bank it at spawn to keep it safe!`
+		)
+	end
+
 	local entry: Types.KillFeedEntry = {
 		killer = killer.DisplayName,
 		victim = victim.DisplayName,
 		kind = record.kind,
+		stolen = if stolen > 0 then stolen else nil,
+	}
+	killFeed:FireAllClients(entry)
+end
+
+-- Leaving the game mid-fight is not a way to keep your time: if someone hit
+-- you in the last few seconds, they get it, as if they had finished you off.
+-- DataService calls this when a player leaves, before it saves them.
+function SwordService.settleLeaver(player: Player)
+	local record = lastDamagedBy[player]
+	lastDamagedBy[player] = nil
+	if not record or os.clock() - record.at > CREDIT_WINDOW then
+		return
+	end
+
+	local attacker = record.attacker
+	if attacker == player or attacker.Parent == nil then
+		return
+	end
+
+	local stolen = TimeService.takeAll(player, attacker)
+	if stolen <= 0 then
+		return
+	end
+
+	notice:FireClient(
+		attacker,
+		`{player.DisplayName} left mid-fight. +{Format.commas(stolen)} time!`
+	)
+	local entry: Types.KillFeedEntry = {
+		killer = attacker.DisplayName,
+		victim = player.DisplayName,
+		kind = record.kind,
+		stolen = stolen,
+		fled = true,
 	}
 	killFeed:FireAllClients(entry)
 end
@@ -1174,7 +1276,8 @@ function SwordService.start()
 	TimeService.onChanged(pushState)
 
 	local function track(player: Player)
-		chosenSword[player] = Config.DEFAULT_SWORD
+		-- A save can load before this runs; keep what it set.
+		chosenSword[player] = chosenSword[player] or Config.DEFAULT_SWORD
 		ownedBy(player)
 
 		player.CharacterAdded:Connect(function(character)
@@ -1192,15 +1295,21 @@ function SwordService.start()
 
 	Players.PlayerRemoving:Connect(function(player)
 		swingState[player] = nil
-		lastDamagedBy[player] = nil
-		chosenSword[player] = nil
-		owned[player] = nil
 		burnUntil[player] = nil
 		for victim, record in lastDamagedBy do
 			if record.attacker == player then
 				lastDamagedBy[victim] = nil
 			end
 		end
+
+		-- Kept a little longer: DataService saves the swords, and settles a
+		-- mid-fight exit, from its own PlayerRemoving handler, and the order
+		-- handlers run in is not guaranteed.
+		task.delay(10, function()
+			lastDamagedBy[player] = nil
+			chosenSword[player] = nil
+			owned[player] = nil
+		end)
 	end)
 end
 

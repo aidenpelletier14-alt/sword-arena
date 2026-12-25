@@ -1,11 +1,16 @@
 --!strict
--- Session-only leaderstats (Kills and Time). Nothing is written to a
--- DataStore, so these reset when a player leaves. If you later want them to persist, this is the single
--- file that has to learn about saving.
+-- The player list's columns: Kills, Time (carried) and Bank.
+--
+-- Kills are counted here, in a table, and only mirrored onto the IntValue.
+-- DataService saves the count, and a count read back off a leaderstats value
+-- would be 0 if the save happened before the folder existed. Time and Bank
+-- belong to TimeService, which sets them.
 
 local Players = game:GetService("Players")
 
 local StatsService = {}
+
+local kills: { [Player]: number } = {}
 
 local function statsFor(player: Player): Folder?
 	local folder = player:FindFirstChild("leaderstats")
@@ -15,7 +20,7 @@ local function statsFor(player: Player): Folder?
 	return nil
 end
 
-local function bump(player: Player, statName: string, amount: number)
+local function mirror(player: Player, statName: string, value: number)
 	local folder = statsFor(player)
 	if not folder then
 		return
@@ -23,26 +28,34 @@ local function bump(player: Player, statName: string, amount: number)
 
 	local stat = folder:FindFirstChild(statName)
 	if stat and stat:IsA("IntValue") then
-		stat.Value += amount
+		stat.Value = math.floor(value)
 	end
 end
 
 function StatsService.addKill(player: Player)
-	bump(player, "Kills", 1)
+	StatsService.addKills(player, 1)
 end
 
--- Time is a running total owned by TimeService, so it is set rather than
--- incremented; this just mirrors it onto the leaderboard.
-function StatsService.setTime(player: Player, value: number)
-	local folder = statsFor(player)
-	if not folder then
-		return
-	end
+-- Adds to the kill count. Used for each kill, and by DataService to add the
+-- kills from a loaded save.
+function StatsService.addKills(player: Player, amount: number)
+	local total = (kills[player] or 0) + math.max(0, math.floor(amount))
+	kills[player] = total
+	mirror(player, "Kills", total)
+end
 
-	local stat = folder:FindFirstChild("Time")
-	if stat and stat:IsA("IntValue") then
-		stat.Value = math.floor(value)
-	end
+function StatsService.killsFor(player: Player): number
+	return kills[player] or 0
+end
+
+-- Time and Bank are running totals owned by TimeService, so they are set
+-- rather than incremented; these just mirror them onto the player list.
+function StatsService.setTime(player: Player, value: number)
+	mirror(player, "Time", value)
+end
+
+function StatsService.setBank(player: Player, value: number)
+	mirror(player, "Bank", value)
 end
 
 local function setup(player: Player)
@@ -53,15 +66,15 @@ local function setup(player: Player)
 	local folder = Instance.new("Folder")
 	folder.Name = "leaderstats"
 
-	local kills = Instance.new("IntValue")
-	kills.Name = "Kills"
-	kills.Parent = folder
-
-	local timeStat = Instance.new("IntValue")
-	timeStat.Name = "Time"
-	timeStat.Parent = folder
+	-- Created in the order the player list shows them.
+	for _, statName in { "Kills", "Time", "Bank" } do
+		local stat = Instance.new("IntValue")
+		stat.Name = statName
+		stat.Parent = folder
+	end
 
 	folder.Parent = player
+	mirror(player, "Kills", kills[player] or 0)
 end
 
 function StatsService.init()
@@ -69,6 +82,14 @@ function StatsService.init()
 		setup(player)
 	end
 	Players.PlayerAdded:Connect(setup)
+
+	-- Forgotten a little after leaving, so DataService can still read the
+	-- count while saving.
+	Players.PlayerRemoving:Connect(function(player)
+		task.delay(10, function()
+			kills[player] = nil
+		end)
+	end)
 end
 
 return StatsService

@@ -39,6 +39,14 @@ local EVENTS: { [string]: boolean } = {
 	-- server -> the owner: the result of a command, and whether it worked, for
 	-- the panel's status bar.
 	AdminReply = true,
+	-- server -> one client: you used the bank's prompt, open the bank panel.
+	BankOpen = true,
+	-- client -> server: deposit or withdraw. Carries an action and an amount
+	-- (a number, or "all"); the server checks you are at the bank and that
+	-- the amount is yours to move.
+	RequestBank = true,
+	-- server -> one client: what the bank did, and whether it worked.
+	BankReply = true,
 }
 
 local Remotes = {}

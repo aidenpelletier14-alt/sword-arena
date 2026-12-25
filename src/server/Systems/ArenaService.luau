@@ -1420,6 +1420,14 @@ function ArenaService.podiumCFrames(count: number): { CFrame }
 	return spots
 end
 
+-- The bank's floor spot: on the south side of the plaza, left of the gate,
+-- facing the spawn. BankService builds it, because it is the system that
+-- knows what a bank does.
+function ArenaService.bankCFrame(): CFrame
+	local position = Vector3.new(CENTER.X - 16, PLAZA_TOP, CENTER.Z + PLAZA_HALF - 9)
+	return CFrame.lookAt(position, position + Vector3.new(0, 0, -1))
+end
+
 function ArenaService.arenaFolder(): Instance?
 	return workspace:FindFirstChild("Arena")
 end

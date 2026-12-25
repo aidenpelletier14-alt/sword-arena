@@ -193,7 +193,7 @@ function LeaderboardService.start()
 
 	local spots = ArenaService.leaderboardCFrames()
 	if spots[1] then
-		buildBoard("TOP TIME", spots[1], TimeService.totalFor, folder)
+		buildBoard("TOP TIME", spots[1], TimeService.wealthFor, folder)
 	end
 	if spots[2] then
 		buildBoard("TOP KILLS", spots[2], killsOf, folder)
