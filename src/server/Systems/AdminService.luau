@@ -175,6 +175,15 @@ local function findPlayers(caller: Player, query: string?): ({ Player }, string?
 	return found, nil
 end
 
+-- How a reply names a player: the display name, and the username after it
+-- when they differ, so "Jake (@nickibadbae23)" leaves no doubt who it was.
+local function label(player: Player): string
+	if player.DisplayName ~= "" and player.DisplayName ~= player.Name then
+		return `{player.DisplayName} (@{player.Name})`
+	end
+	return player.Name
+end
+
 local function names(players: { Player }): string
 	if #players == 0 then
 		return "nobody"
@@ -183,7 +192,7 @@ local function names(players: { Player }): string
 	end
 	local list = {}
 	for _, player in players do
-		table.insert(list, player.DisplayName)
+		table.insert(list, label(player))
 	end
 	return table.concat(list, ", ")
 end
@@ -324,7 +333,7 @@ COMMANDS.kick = {
 		end
 		local reason = if rest ~= "" then rest else "Kicked by the owner."
 		target:Kick(reason)
-		return `Kicked {target.DisplayName}.`
+		return `Kicked {label(target)}.`
 	end,
 }
 
@@ -335,7 +344,7 @@ COMMANDS.ban = {
 		if not target then
 			return err or "Usage: /ban <player> [reason]"
 		end
-		local name = target.DisplayName
+		local name = label(target)
 		local reason = if rest ~= "" then rest else "Banned by the owner."
 		if ban(target, nil, reason, caller) then
 			return `Banned {name}.`
@@ -355,7 +364,7 @@ COMMANDS.timeout = {
 		if not target then
 			return err or "Usage: /timeout <player> <length> [reason]"
 		end
-		local name = target.DisplayName
+		local name = label(target)
 		local reason = table.concat(args, " ", 3)
 		reason = if reason ~= "" then reason else `Timed out for {describeDuration(seconds)}.`
 		if ban(target, seconds, reason, caller) then

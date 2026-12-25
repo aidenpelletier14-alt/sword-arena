@@ -1374,6 +1374,17 @@ if not runClient and not runBoot and workspace:FindFirstChild("Arena") then
 		admin.run(owner, "/set_time bob 0")
 		assert(time.totalFor(bob) == 0, "Bob not set to 0")
 	end)
+	step("replies name players by display name and username, so it's clear who", function()
+		pcall(function() (owner :: any).DisplayName = "Jake" end)
+		local reply = admin.run(owner, "/set_time nickibadbae23 1000")
+		print(`  info  owner got: "{reply}"`)
+		if owner.DisplayName == "Jake" then
+			assert(reply and reply:find("Jake (@Nickibadbae23)", 1, true), `got "{reply}"`)
+		end
+		local plain = admin.run(owner, "/set_time bob 0")
+		assert(plain and plain:find("Bob", 1, true) and not plain:find("@", 1, true), `got "{plain}"`)
+		pcall(function() (owner :: any).DisplayName = "Nickibadbae23" end)
+	end)
 	step("bad input gets usage, not a crash", function()
 		local reply = admin.run(owner, "/give_time lots")
 		assert(reply and reply:match("Usage"), `got "{reply}"`)
