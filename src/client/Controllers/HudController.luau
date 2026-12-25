@@ -18,6 +18,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 local Types = require(Shared:WaitForChild("Types"))
+local Area = require(Shared:WaitForChild("Util"):WaitForChild("Area"))
 
 local player = Players.LocalPlayer
 
@@ -837,18 +838,6 @@ local function onPlayerState(snapshot: Types.PlayerSnapshot)
 	end
 	shownTime = snapshot.time
 
-	if not snapshot.alive then
-		zoneLabel.Visible = false
-	elseif snapshot.safe then
-		zoneLabel.Visible = true
-		zoneLabel.Text = "SAFE ZONE"
-		zoneLabel.TextColor3 = INK.good
-	else
-		zoneLabel.Visible = true
-		zoneLabel.Text = "PVP ON"
-		zoneLabel.TextColor3 = INK.bad
-	end
-
 	if snapshot.multiplier > 1 and snapshot.alive and not snapshot.safe then
 		multiplierLabel.Text = `{snapshot.multiplier}X`
 		multiplierLabel.TextColor3 = if snapshot.multiplier >= 3
@@ -949,8 +938,37 @@ function HudController.init()
 	HudController.registerPanel("Shop", HudController.setShopOpen)
 end
 
+-- SAFE ZONE or PVP ON, worked out on this screen from where the character is
+-- right now -- the moment you cross the plaza's edge. It used to wait for the
+-- server's once-a-second update, which felt like a delay. The server still
+-- decides who can actually be hit, with the same test.
+local zoneState: string? = nil
+
+function HudController.updateZoneLabel()
+	local character = player.Character
+	local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
+	local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
+	local state = "hidden"
+	if root and root:IsA("BasePart") and humanoid and humanoid.Health > 0 then
+		state = if Area.isSafe(root.Position) then "safe" else "pvp"
+	end
+	if state == zoneState then
+		return
+	end
+	zoneState = state
+	zoneLabel.Visible = state ~= "hidden"
+	if state == "safe" then
+		zoneLabel.Text = "SAFE ZONE"
+		zoneLabel.TextColor3 = INK.good
+	elseif state == "pvp" then
+		zoneLabel.Text = "PVP ON"
+		zoneLabel.TextColor3 = INK.bad
+	end
+end
+
 function HudController.start()
 	playerState.OnClientEvent:Connect(onPlayerState)
+	RunService.Heartbeat:Connect(HudController.updateZoneLabel)
 	notice.OnClientEvent:Connect(onNotice)
 	killFeed.OnClientEvent:Connect(onKillFeed)
 end

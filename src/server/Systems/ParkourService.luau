@@ -1,13 +1,15 @@
 --!strict
--- The parkour course: straight past the sword stall, out through the north
--- gate. A short climb of floating presents and candy-cane beams to an ice
--- platform about thirty studs up, with a 20x time zone that never ends.
+-- The parkour world: a doorway in the ice wall at the far end of the dome,
+-- straight across from the sword stall, leads into a walled yard outside.
+-- Inside, a climb of floating presents and narrow candy-cane beams rises to
+-- an ice platform about forty studs up, with a 20x time zone that never ends.
 --
--- Small, and a little hard: the landing spots are small, two of the steps are
--- narrow beams, and the gaps are wide, but every jump is inside what a
--- default Roblox character can do (7.2 studs of jump at 16 studs a second).
--- The smoke test checks each one against that. Fall off and you land on the
--- snow and try again.
+-- Hard but fair: the landing spots are small, three of the steps are narrow
+-- beams, and the gaps are wide, but every jump is inside what a default
+-- Roblox character can do (7.2 studs of jump at 16 studs a second). The smoke
+-- test checks each one against that. Fall off and you land on the yard's
+-- snow and try again; walls with invisible barriers above them keep everyone
+-- in.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -19,9 +21,9 @@ local ZoneService = require(script.Parent:WaitForChild("ZoneService"))
 
 local PARKOUR = Config.PARKOUR
 
--- One step of the climb, relative to the middle of the arena: where its top
--- is (x, height above the snow, z) and how big it is across (x) and along
--- (z). North, out past the swords, is -z.
+-- One step of the climb, in the yard's own terms: across from the doorway's
+-- middle (x), height above the snow, and how far in from the doorway (z);
+-- then how big it is across (x) and along (z).
 type Step = {
 	x: number,
 	height: number,
@@ -31,21 +33,25 @@ type Step = {
 	kind: "Present" | "Beam" | "Top",
 }
 
-local STEPS: { Step } = {
-	{ x = 0, height = 1.4, z = -50, width = 6, depth = 4, kind = "Present" },
-	{ x = 0, height = 3.8, z = -56, width = 4, depth = 4, kind = "Present" },
-	{ x = 6, height = 6.6, z = -63, width = 3, depth = 3, kind = "Present" },
-	{ x = 6, height = 7, z = -71, width = 1.4, depth = 8, kind = "Beam" },
-	{ x = 0, height = 9.8, z = -78, width = 3, depth = 3, kind = "Present" },
-	{ x = -6, height = 12.4, z = -82, width = 2.6, depth = 2.6, kind = "Present" },
-	{ x = -6, height = 13, z = -89.5, width = 2.6, depth = 2.6, kind = "Present" },
-	{ x = 0, height = 15.8, z = -94, width = 3, depth = 3, kind = "Present" },
-	{ x = 6, height = 18.4, z = -90, width = 2.6, depth = 2.6, kind = "Present" },
-	{ x = 11, height = 18.8, z = -82, width = 1.2, depth = 9, kind = "Beam" },
-	{ x = 11, height = 21.4, z = -71.5, width = 2.6, depth = 2.6, kind = "Present" },
-	{ x = 4, height = 24, z = -68, width = 2.6, depth = 2.6, kind = "Present" },
-	{ x = -3, height = 26.6, z = -71, width = 2.6, depth = 2.6, kind = "Present" },
-	{ x = -5, height = 29.2, z = -80, width = 9, depth = 9, kind = "Top" },
+local LAYOUT: { Step } = {
+	{ x = 0, height = 1.6, z = 8, width = 5, depth = 4, kind = "Present" },
+	{ x = 0, height = 4.4, z = 15, width = 3, depth = 3, kind = "Present" },
+	{ x = -6, height = 7.2, z = 20, width = 2.6, depth = 2.6, kind = "Present" },
+	{ x = -12, height = 7.6, z = 27, width = 1, depth = 8, kind = "Beam" },
+	{ x = -12, height = 10.6, z = 37.5, width = 2.4, depth = 2.4, kind = "Present" },
+	{ x = -6, height = 13.4, z = 43, width = 2.4, depth = 2.4, kind = "Present" },
+	{ x = 2, height = 16.2, z = 41, width = 2.2, depth = 2.2, kind = "Present" },
+	{ x = 9, height = 16.6, z = 47, width = 1, depth = 8, kind = "Beam" },
+	{ x = 9, height = 19.4, z = 57, width = 2.2, depth = 2.2, kind = "Present" },
+	{ x = 3, height = 22.2, z = 62, width = 2.2, depth = 2.2, kind = "Present" },
+	{ x = -4, height = 25, z = 60, width = 2.2, depth = 2.2, kind = "Present" },
+	{ x = -11, height = 25.4, z = 54, width = 1, depth = 8, kind = "Beam" },
+	{ x = -17, height = 28.2, z = 46, width = 2.2, depth = 2.2, kind = "Present" },
+	{ x = -22, height = 31, z = 53, width = 2.2, depth = 2.2, kind = "Present" },
+	{ x = -16, height = 33.8, z = 59, width = 2.2, depth = 2.2, kind = "Present" },
+	{ x = -9, height = 36.6, z = 64, width = 2.2, depth = 2.2, kind = "Present" },
+	{ x = -2, height = 39.4, z = 69, width = 2.6, depth = 2.6, kind = "Present" },
+	{ x = 8, height = 42.2, z = 74, width = 9, depth = 9, kind = "Top" },
 }
 
 local WRAPPING = {
@@ -65,15 +71,30 @@ local RIBBON = {
 local CANDY_RED = Color3.fromRGB(196, 36, 44)
 local CANDY_WHITE = Color3.fromRGB(242, 242, 246)
 local ICE = Color3.fromRGB(176, 214, 240)
+local WALL_ICE = Color3.fromRGB(198, 216, 238)
 local SNOW = Color3.fromRGB(240, 244, 250)
 local GOLD = Color3.fromRGB(255, 200, 70)
+local WOOD = Color3.fromRGB(92, 62, 40)
 
 local ParkourService = {}
 
 local top: Vector3? = nil
 
+-- The steps, placed in the world: x and z here are world positions.
 function ParkourService.steps(): { Step }
-	return STEPS
+	local door = ArenaService.doorway()
+	local placed: { Step } = {}
+	for _, step in LAYOUT do
+		table.insert(placed, {
+			x = door.X + step.x,
+			height = step.height,
+			z = door.Z + step.z,
+			width = step.width,
+			depth = step.depth,
+			kind = step.kind,
+		})
+	end
+	return placed
 end
 
 -- Where the zone on the top platform sits.
@@ -102,13 +123,166 @@ local function block(
 	return p
 end
 
--- Decoration lying on a surface: never in the way, never hit by a sword.
+-- Decoration: never in the way, never hit by a sword.
 local function trim(p: Part): Part
 	p.CanCollide = false
 	p.CanQuery = false
 	p.CanTouch = false
 	return p
 end
+
+-- A wall nobody can see, to keep everyone in the yard.
+local function barrier(size: Vector3, cframe: CFrame, parent: Instance)
+	local p = block("Barrier", size, cframe, WALL_ICE, Enum.Material.SmoothPlastic, parent)
+	p.Transparency = 1
+	p.CanQuery = false
+	p.CastShadow = false
+end
+
+--------------------------------------------------------------------------------
+-- The yard
+--------------------------------------------------------------------------------
+
+local function buildYard(door: Vector3, parent: Instance)
+	local width, length = PARKOUR.YARD_WIDTH, PARKOUR.YARD_LENGTH
+	local wallHeight = Config.ARENA.WALL_HEIGHT
+	-- A hair under the dome's floor, where the two overlap under the doorway.
+	local floorTop = door.Y - 0.1
+	local back = door.Z + length
+
+	-- The floor starts a little inside the wall, under the dome's own floor,
+	-- so there is no gap at the doorway or where the yard meets the curve of
+	-- the wall.
+	local start = door.Z - 6
+	block(
+		"YardFloor",
+		Vector3.new(width + 4, 4, back - start),
+		CFrame.new(door.X, floorTop - 2, (start + back) / 2),
+		SNOW,
+		Enum.Material.Snow,
+		parent
+	)
+
+	-- Ice walls on three sides with snow along the top, and invisible ones
+	-- above them.
+	local sideStart = door.Z - 3.5
+	local sideLength = back - sideStart + 2
+	local barrierHeight = PARKOUR.BARRIER_HEIGHT - wallHeight
+	local barrierMid = floorTop + (wallHeight + PARKOUR.BARRIER_HEIGHT) / 2
+	for _, side in { -1, 1 } do
+		local x = door.X + side * (width / 2 + 1)
+		local z = sideStart + sideLength / 2
+		block(
+			"YardWall",
+			Vector3.new(2, wallHeight, sideLength),
+			CFrame.new(x, floorTop + wallHeight / 2, z),
+			WALL_ICE,
+			Enum.Material.Ice,
+			parent
+		)
+		trim(
+			block(
+				"YardWallSnow",
+				Vector3.new(3, 1, sideLength),
+				CFrame.new(x, floorTop + wallHeight + 0.5, z),
+				SNOW,
+				Enum.Material.Snow,
+				parent
+			)
+		)
+		barrier(Vector3.new(2, barrierHeight, sideLength), CFrame.new(x, barrierMid, z), parent)
+	end
+	block(
+		"YardWall",
+		Vector3.new(width + 4, wallHeight, 2),
+		CFrame.new(door.X, floorTop + wallHeight / 2, back + 1),
+		WALL_ICE,
+		Enum.Material.Ice,
+		parent
+	)
+	trim(
+		block(
+			"YardWallSnow",
+			Vector3.new(width + 4, 1, 3),
+			CFrame.new(door.X, floorTop + wallHeight + 0.5, back + 1),
+			SNOW,
+			Enum.Material.Snow,
+			parent
+		)
+	)
+	barrier(
+		Vector3.new(width + 4, barrierHeight, 2),
+		CFrame.new(door.X, barrierMid, back + 1),
+		parent
+	)
+	-- And one just outside the dome wall, so nobody climbs from the yard onto
+	-- the top of the dome wall and walks off the edge of the world.
+	barrier(
+		Vector3.new(width + 4, barrierHeight, 1),
+		CFrame.new(door.X, barrierMid, door.Z + 1.5),
+		parent
+	)
+
+	-- Candy-cane posts either side of the doorway, inside the dome, and a sign
+	-- over it facing into the dome.
+	local inside = door.Z - 2.2
+	local postHeight = PARKOUR.DOOR_HEIGHT + 0.8
+	for _, side in { -1, 1 } do
+		local x = door.X + side * (PARKOUR.DOOR_WIDTH / 2 + 0.9)
+		local post = block(
+			"DoorPost",
+			Vector3.new(postHeight, 1.2, 1.2),
+			CFrame.new(x, floorTop + postHeight / 2, inside) * CFrame.Angles(0, 0, math.rad(90)),
+			CANDY_WHITE,
+			Enum.Material.SmoothPlastic,
+			parent
+		)
+		post.Shape = Enum.PartType.Cylinder
+		for band = 1, 5 do
+			local stripe = trim(
+				block(
+					"DoorStripe",
+					Vector3.new(0.5, 1.26, 1.26),
+					CFrame.new(x, floorTop + band * 2.1, inside) * CFrame.Angles(0, 0, math.rad(90)),
+					CANDY_RED,
+					Enum.Material.SmoothPlastic,
+					parent
+				)
+			)
+			stripe.Shape = Enum.PartType.Cylinder
+		end
+	end
+	local signAt = Vector3.new(door.X, floorTop + PARKOUR.DOOR_HEIGHT + 2, door.Z - 1.3)
+	local board = block(
+		"DoorSign",
+		Vector3.new(PARKOUR.DOOR_WIDTH + 2, 3, 0.3),
+		CFrame.lookAt(signAt, signAt - Vector3.new(0, 0, 1)),
+		WOOD,
+		Enum.Material.WoodPlanks,
+		parent
+	)
+	board.CanCollide = false
+	local gui = Instance.new("SurfaceGui")
+	gui.Name = "Sign"
+	gui.Face = Enum.NormalId.Front
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	gui.PixelsPerStud = 40
+	gui.LightInfluence = 1
+	gui.Parent = board
+	local text = Instance.new("TextLabel")
+	text.Name = "Text"
+	text.BackgroundTransparency = 1
+	text.Size = UDim2.fromScale(1, 1)
+	text.Font = Enum.Font.FredokaOne
+	text.TextScaled = true
+	text.TextColor3 = Color3.fromRGB(255, 220, 120)
+	text.Text = `PARKOUR · {PARKOUR.MULTIPLIER}X TIME AT THE TOP`
+	text.Parent = gui
+end
+
+--------------------------------------------------------------------------------
+-- The steps
+--------------------------------------------------------------------------------
 
 local function buildPresent(index: number, step: Step, at: Vector3, parent: Instance)
 	local colour = ((index - 1) % #WRAPPING) + 1
@@ -144,21 +318,20 @@ local function buildBeam(index: number, step: Step, at: Vector3, parent: Instanc
 	local length = step.depth / pieces
 	for piece = 0, pieces - 1 do
 		local z = -step.depth / 2 + (piece + 0.5) * length
-		local part = block(
+		block(
 			"ParkourStep",
 			Vector3.new(step.width, 0.6, length),
 			CFrame.new(at + Vector3.new(0, -0.3, z)),
 			if piece % 2 == 0 then CANDY_RED else CANDY_WHITE,
 			Enum.Material.SmoothPlastic,
 			parent
-		)
-		part:SetAttribute("Step", index)
+		):SetAttribute("Step", index)
 	end
 end
 
 local function buildTop(index: number, step: Step, at: Vector3, parent: Instance)
 	local ice = block(
-		"ParkourStep",
+		"ParkourTop",
 		Vector3.new(step.width, 1.6, step.depth),
 		CFrame.new(at - Vector3.new(0, 0.8 + 0.2, 0)),
 		ICE,
@@ -166,7 +339,6 @@ local function buildTop(index: number, step: Step, at: Vector3, parent: Instance
 		parent
 	)
 	ice:SetAttribute("Step", index)
-	ice.Name = "ParkourTop"
 	-- Snow on top, a little in from the edge.
 	block(
 		"ParkourSnow",
@@ -281,55 +453,14 @@ local function buildTop(index: number, step: Step, at: Vector3, parent: Instance
 	top = floor
 end
 
--- A wooden signpost at the start, facing the plaza.
-local function buildStartSign(at: Vector3, parent: Instance)
-	local wood = Color3.fromRGB(92, 62, 40)
-	block(
-		"SignPost",
-		Vector3.new(0.5, 6, 0.5),
-		CFrame.new(at + Vector3.new(0, 3, 0)),
-		wood,
-		Enum.Material.Wood,
-		parent
-	)
-	local boardAt = at + Vector3.new(0, 5.2, 0.3)
-	local board = block(
-		"SignBoard",
-		Vector3.new(6, 2.2, 0.3),
-		CFrame.lookAt(boardAt, boardAt + Vector3.new(0, 0, 1)),
-		wood,
-		Enum.Material.WoodPlanks,
-		parent
-	)
-	local gui = Instance.new("SurfaceGui")
-	gui.Name = "Sign"
-	gui.Face = Enum.NormalId.Front
-	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
-	gui.PixelsPerStud = 40
-	gui.LightInfluence = 1
-	gui.Parent = board
-	local text = Instance.new("TextLabel")
-	text.Name = "Text"
-	text.BackgroundTransparency = 1
-	text.Size = UDim2.fromScale(1, 1)
-	text.Font = Enum.Font.FredokaOne
-	text.TextScaled = true
-	text.TextColor3 = Color3.fromRGB(255, 220, 120)
-	text.Text = `PARKOUR\n{PARKOUR.MULTIPLIER}X TIME AT THE TOP`
-	text.Parent = gui
-end
-
 local function build(folder: Instance)
 	local model = Instance.new("Model")
 	model.Name = "Parkour"
 
-	local middle = Config.ARENA.CENTER
-	local origin = Vector3.new(middle.X, ArenaService.floorTop(), middle.Z)
-
-	local low = math.huge
-	local high = -math.huge
-	for index, step in STEPS do
-		local at = origin + Vector3.new(step.x, step.height, step.z)
+	local door = ArenaService.doorway()
+	buildYard(door, model)
+	for index, step in ParkourService.steps() do
+		local at = Vector3.new(step.x, door.Y + step.height, step.z)
 		if step.kind == "Beam" then
 			buildBeam(index, step, at, model)
 		elseif step.kind == "Top" then
@@ -337,15 +468,8 @@ local function build(folder: Instance)
 		else
 			buildPresent(index, step, at, model)
 		end
-		low = math.min(low, step.z)
-		high = math.max(high, step.z)
 	end
-	buildStartSign(origin + Vector3.new(8, 0, -47), model)
 	model.Parent = folder
-
-	-- Keep time zones and orbs from turning up underneath the course.
-	local length = high - low
-	ArenaService.reserve(origin + Vector3.new(2, 0, (low + high) / 2), length / 2 + 8)
 
 	local zoneAt = top
 	if zoneAt then

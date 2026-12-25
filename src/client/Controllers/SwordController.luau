@@ -14,6 +14,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 local Types = require(Shared:WaitForChild("Types"))
+local Area = require(Shared:WaitForChild("Util"):WaitForChild("Area"))
 
 local SettingsController = require(script.Parent:WaitForChild("SettingsController"))
 
@@ -34,11 +35,16 @@ local requestSwing: RemoteEvent
 local swingEffect: RemoteEvent
 local hitConfirm: RemoteEvent
 local hitSpark: RemoteEvent
-local playerState: RemoteEvent
-
--- From the last PlayerState: whether we stand on the plaza, where swings do
--- nothing, so the auto clicker rests there.
-local standingSafe = true
+-- Whether we stand on the plaza right now, where swings do nothing, so the
+-- auto clicker rests there. Worked out here, not waited for from the server.
+local function onPlaza(): boolean
+	local character = player.Character
+	local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
+	if not root or not root:IsA("BasePart") then
+		return true
+	end
+	return Area.isSafe(root.Position)
+end
 
 local byId: { [string]: SwordStats } = {}
 for _, stats in Config.SWORDS do
@@ -369,7 +375,7 @@ end
 -- the sword is out and off the plaza. Returns whether it swung. Exposed for
 -- the smoke test.
 function SwordController.autoSwing(): boolean
-	if not SettingsController.get("autoClick") or standingSafe then
+	if not SettingsController.get("autoClick") or onPlaza() then
 		return false
 	end
 	local character = player.Character
@@ -426,7 +432,6 @@ function SwordController.init()
 	swingEffect = Remotes.get("SwingEffect")
 	hitConfirm = Remotes.get("HitConfirm")
 	hitSpark = Remotes.get("HitSpark")
-	playerState = Remotes.get("PlayerState")
 end
 
 function SwordController.start()
@@ -466,10 +471,6 @@ function SwordController.start()
 	if player.Character then
 		onCharacter(player.Character)
 	end
-
-	playerState.OnClientEvent:Connect(function(snapshot: Types.PlayerSnapshot)
-		standingSafe = snapshot.safe or not snapshot.alive
-	end)
 
 	-- The auto clicker: a double-click each time the sword is ready. Two
 	-- clicks, then a wait for the heavy strike to recharge, keeps it far

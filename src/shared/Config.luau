@@ -672,12 +672,21 @@ return table.freeze({
 		SAVE_ATTEMPTS = 5,
 	}),
 
-	-- The parkour course past the sword stall: a climb of floating presents
-	-- and candy-cane beams to a platform with a zone that never ends.
+	-- The parkour world: through a doorway in the ice wall at the far end of
+	-- the dome, opposite the sword stall, into a walled yard of floating
+	-- presents and candy-cane beams. A zone that never ends waits on top.
 	PARKOUR = table.freeze({
 		MULTIPLIER = 20,
 		-- Radius of the zone on the top platform.
 		ZONE_RADIUS = 3.8,
+		-- The doorway through the dome wall.
+		DOOR_WIDTH = 10,
+		DOOR_HEIGHT = 11,
+		-- The yard beyond it: across, and how far it runs back from the wall.
+		YARD_WIDTH = 60,
+		YARD_LENGTH = 86,
+		-- Invisible walls above the yard's ice walls, so nobody jumps out.
+		BARRIER_HEIGHT = 100,
 	}),
 
 	WORLD = table.freeze({

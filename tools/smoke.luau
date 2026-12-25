@@ -898,9 +898,9 @@ elseif runClient then
 
 	step("auto clicker: a click then a double-click, one full swing at a time, never spam", function()
 		local function state(safe)
-			remotesFolder:FindFirstChild("PlayerState").OnClientEvent:Fire({
-				time = 0, bank = 0, multiplier = 1, alive = true, safe = safe, owned = { "Regular" }, equipped = "Regular",
-			})
+			local at = if safe then roblox.Vector3.new(0, 505, 0) else roblox.Vector3.new(0, 505, 120)
+			root.CFrame = roblox.CFrame.new(at)
+			root.Position = at
 		end
 		state(false)
 		assert(swordController.autoSwing() == false, "swung while switched off")
@@ -999,6 +999,23 @@ elseif runClient then
 		end
 		taskLib.wait(0.8)
 		assert(not game:GetService("Lighting"):FindFirstChild("TimeStop"), "Time Stop left the world grey")
+	end)
+
+	step("SAFE ZONE / PVP ON changes the instant you cross the plaza's edge", function()
+		humanoid.Health = 100
+		local hudGui = playerGui:FindFirstChild("SwordArenaHud")
+		local zone = hudGui:FindFirstChild("Zone")
+		local half = ClientConfig.ARENA.PLAZA_SIZE / 2
+		local inside = roblox.Vector3.new(half - 1, 505, 0)
+		local outside = roblox.Vector3.new(half + 3, 505, 0)
+		root.CFrame = roblox.CFrame.new(inside)
+		root.Position = inside
+		hud.updateZoneLabel()
+		assert(zone.Visible and zone.Text == "SAFE ZONE", `on the plaza: "{zone.Text}"`)
+		root.CFrame = roblox.CFrame.new(outside)
+		root.Position = outside
+		hud.updateZoneLabel()
+		assert(zone.Text == "PVP ON", `just off the plaza: "{zone.Text}"`)
 	end)
 
 	step("the shop: every sword with a 3D icon, and no see-through box behind any", function()
@@ -2012,14 +2029,19 @@ if not runClient and not runBoot and workspace:FindFirstChild("Arena") then
 
 	-- Parkour ------------------------------------------------------------------
 	local parkour = systems.ParkourService
-	step("parkour: straight past the swords, every jump possible, and a little hard", function()
+	step("parkour: through a door at the far end of the dome, every jump possible, and hard", function()
 		assert(arena:FindFirstChild("Parkour"), "no parkour course")
 		local steps = parkour.steps()
-		assert(#steps >= 10 and #steps <= 20, `{#steps} steps: not a small course`)
-		local half = Config.ARENA.PLAZA_SIZE / 2
+		assert(#steps >= 14 and #steps <= 24, `{#steps} steps`)
+		local door = arenaService.doorway()
+		local R = Config.ARENA.RADIUS
+		-- Across the dome from the sword stall (which is at -Z), past the wall.
+		assert(door.Z > R - 1 and math.abs(door.X) < 1, "the doorway is not at the far end from the swords")
+		local yardHalf = Config.PARKOUR.YARD_WIDTH / 2
 		for index, st in steps do
-			assert(st.z < -half - 4, `step {index} is not past the plaza on the sword side`)
-			assert(math.abs(st.x) < 20, `step {index} strays off to the side`)
+			assert(st.z - st.depth / 2 > R + 2, `step {index} is not out in the yard`)
+			assert(math.abs(st.x - door.X) + st.width / 2 < yardHalf - 1, `step {index} sticks into the yard wall`)
+			assert(st.z + st.depth / 2 < R + Config.PARKOUR.YARD_LENGTH - 1, `step {index} sticks into the back wall`)
 		end
 
 		-- A default Roblox character: 7.2 studs of jump, 16 studs a second.
@@ -2038,7 +2060,12 @@ if not runClient and not runBoot and workspace:FindFirstChild("Arena") then
 			assert(gap <= reach - 1.5, `jump {index} is {gap} studs: too far (a jump covers {reach})`)
 			if gap >= 3 then real += 1 end
 		end
-		assert(real >= 6, `only {real} real jumps: too easy`)
+		assert(real >= 14, `only {real} real jumps: not hard enough`)
+		local small = 0
+		for _, st in steps do
+			if st.kind ~= "Top" and math.min(st.width, st.depth) <= 2.4 then small += 1 end
+		end
+		assert(small >= 12, `only {small} small landing spots`)
 
 		-- No step hangs low over another, where you would hit your head.
 		for i, a in steps do
@@ -2065,18 +2092,45 @@ if not runClient and not runBoot and workspace:FindFirstChild("Arena") then
 		place(climberRoot, arenaService.spawnCFrame().Position)
 	end)
 
-	step("parkour: time zones and orbs never turn up under the course", function()
-		local steps = parkour.steps()
-		for _ = 1, 400 do
-			local spot = arenaService.randomSpotInBand(0.3, 0.92, 4)
-			if spot then
-				for _, st in steps do
-					local dx = math.abs(spot.X - st.x) - st.width / 2
-					local dz = math.abs(spot.Z - st.z) - st.depth / 2
-					assert(dx > 2 or dz > 2, `a spot at ({math.floor(spot.X)}, {math.floor(spot.Z)}) is under the course`)
+	step("parkour: the doorway is open to walk through, and nobody gets out of the yard", function()
+		local door = arenaService.doorway()
+		local P = Config.PARKOUR
+		-- Nothing solid anywhere in the doorway, from the floor to head height:
+		-- test points through it against every solid part.
+		local solids = {}
+		for _, part in arena:GetDescendants() do
+			if part:IsA("BasePart") and part.CanCollide then table.insert(solids, part) end
+		end
+		for x = -P.DOOR_WIDTH / 2 + 1.5, P.DOOR_WIDTH / 2 - 1.5, 1 do
+			for y = 1, 7, 1.5 do
+				for z = -2, 2, 1 do
+					local point = door + roblox.Vector3.new(x, y, z)
+					for _, part in solids do
+						local here = part.CFrame:PointToObjectSpace(point)
+						local h = part.Size / 2
+						if math.abs(here.X) < h.X and math.abs(here.Y) < h.Y and math.abs(here.Z) < h.Z then
+							error(`{part.Name} blocks the doorway at ({x}, {y}, {z})`)
+						end
+					end
 				end
 			end
 		end
+		assert(arena:FindFirstChild("DoorLintel10", true) and arena:FindFirstChild("DoorLintel11", true), "no lintel over the doorway")
+		-- In the yard counts as in the arena; just past its walls does not.
+		local mid = door + roblox.Vector3.new(0, 3, P.YARD_LENGTH / 2)
+		assert(arenaService.isInArena(mid), "the yard does not count as part of the arena")
+		assert(not arenaService.isInArena(mid + roblox.Vector3.new(P.YARD_WIDTH / 2 + 6, 0, 0)), "outside the yard counts as the arena")
+		-- Barriers stand above the yard's walls, up high.
+		local barriers, tallest = 0, 0
+		for _, part in arena:FindFirstChild("Parkour"):GetChildren() do
+			if part.Name == "Barrier" then
+				barriers += 1
+				assert(part.Transparency == 1 and part.CanCollide, "a barrier is visible or not solid")
+				tallest = math.max(tallest, part.CFrame.Position.Y + part.Size.Y / 2)
+			end
+		end
+		assert(barriers >= 4, `{barriers} barriers`)
+		assert(tallest >= door.Y + P.BARRIER_HEIGHT - 1, "the barriers are not tall enough")
 	end)
 
 	-- Orbs ---------------------------------------------------------------------

@@ -16,6 +16,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local Character = require(Shared:WaitForChild("Util"):WaitForChild("Character"))
+local Area = require(Shared:WaitForChild("Util"):WaitForChild("Area"))
 
 local ARENA = Config.ARENA
 local WORLD = Config.WORLD
@@ -32,6 +33,7 @@ local buildFailures: { string } = {}
 local CENTER = ARENA.CENTER
 local FLOOR_TOP = CENTER.Y + 2
 local PLAZA_HALF = ARENA.PLAZA_SIZE / 2
+local PARKOUR = Config.PARKOUR
 -- The plaza is raised a little off the snow.
 local PLAZA_BASE_TOP = FLOOR_TOP + 0.8
 local TILE_THICKNESS = 0.4
@@ -1178,6 +1180,33 @@ local function buildWall(folder: Folder)
 	local segments = 40
 	local height = ARENA.WALL_HEIGHT
 
+	local ice = Color3.fromRGB(198, 216, 238)
+	-- A piece of wall from `a` to `b` along the floor, between two heights.
+	local function wallPiece(
+		name: string,
+		a: Vector3,
+		b: Vector3,
+		bottom: number,
+		top: number,
+		extra: number
+	)
+		local length = (b - a).Magnitude + extra
+		local mid = (a + b) / 2 + Vector3.new(0, (bottom + top) / 2, 0)
+		makePart(
+			name,
+			Vector3.new(2, top - bottom, length),
+			CFrame.lookAt(mid, mid + (b - a)),
+			ice,
+			Enum.Material.Ice,
+			folder
+		)
+	end
+
+	-- The doorway into the parkour sits where pieces 10 and 11 meet: the
+	-- point of the wall straight across the dome from the sword stall.
+	local door = around(ARENA.RADIUS, 11, segments)
+	local halfDoor = PARKOUR.DOOR_WIDTH / 2
+
 	for index = 1, segments do
 		local from = around(ARENA.RADIUS, index, segments)
 		local to = around(ARENA.RADIUS, index + 1, segments)
@@ -1185,14 +1214,22 @@ local function buildWall(folder: Folder)
 		local mid = (from + to) / 2
 		local up = Vector3.new(0, height / 2, 0)
 
-		makePart(
-			`Wall{index}`,
-			Vector3.new(2, height, span + 1),
-			CFrame.lookAt(mid + up, to + up),
-			Color3.fromRGB(198, 216, 238),
-			Enum.Material.Ice,
-			folder
-		)
+		if index == 10 or index == 11 then
+			-- Full height up to the doorway's edge, then a lintel over the gap.
+			local far = if index == 10 then from else to
+			local edge = door + (far - door).Unit * halfDoor
+			wallPiece(`Wall{index}`, far, edge, 0, height, 0.5)
+			wallPiece(`DoorLintel{index}`, edge, door, PARKOUR.DOOR_HEIGHT, height, 0.2)
+		else
+			makePart(
+				`Wall{index}`,
+				Vector3.new(2, height, span + 1),
+				CFrame.lookAt(mid + up, to + up),
+				ice,
+				Enum.Material.Ice,
+				folder
+			)
+		end
 
 		local capHeight = Vector3.new(0, height + 0.5, 0)
 		local cap = makePart(
@@ -1368,20 +1405,37 @@ end
 
 -- True on the plaza: no PvP, no time earned. The plaza is square, so this is a
 -- box test, not a radius.
+-- The same test the client uses to show SAFE ZONE the moment you step in.
 function ArenaService.isSafe(position: Vector3): boolean
-	if math.abs(position.Y - CENTER.Y) > ARENA.RADIUS then
-		return false
-	end
-	return math.abs(position.X - CENTER.X) <= PLAZA_HALF + 1.2
-		and math.abs(position.Z - CENTER.Z) <= PLAZA_HALF + 1.2
+	return Area.isSafe(position)
 end
 
 -- True anywhere inside the dome.
+-- The parkour yard, through the doorway at the far end: a box beyond the wall.
+local function inYard(position: Vector3): boolean
+	local x = position.X - CENTER.X
+	local z = position.Z - CENTER.Z
+	return math.abs(x) <= PARKOUR.YARD_WIDTH / 2 + 1
+		and z >= ARENA.RADIUS - 3
+		and z <= ARENA.RADIUS + PARKOUR.YARD_LENGTH + 1
+		and position.Y >= FLOOR_TOP - 10
+		and position.Y <= FLOOR_TOP + PARKOUR.BARRIER_HEIGHT
+end
+
 function ArenaService.isInArena(position: Vector3): boolean
+	if inYard(position) then
+		return true
+	end
 	if math.abs(position.Y - CENTER.Y) > ARENA.RADIUS then
 		return false
 	end
 	return ArenaService.distanceFromCenter(position) <= ARENA.RADIUS
+end
+
+-- The middle of the doorway through the far wall, at floor level. The yard
+-- runs away from the dome in +Z from here.
+function ArenaService.doorway(): Vector3
+	return Vector3.new(CENTER.X, FLOOR_TOP, CENTER.Z + ARENA.RADIUS)
 end
 
 -- World Y of the walkable floor.
@@ -1487,12 +1541,6 @@ function ArenaService.podiumCFrames(count: number): { CFrame }
 	end
 
 	return spots
-end
-
--- Keeps time zones and orbs from appearing inside an area, such as under the
--- parkour course. Treated the same as a tree.
-function ArenaService.reserve(position: Vector3, radius: number)
-	table.insert(pines, { position = position, radius = radius })
 end
 
 function ArenaService.arenaFolder(): Instance?
