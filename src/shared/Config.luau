@@ -123,6 +123,23 @@ export type ZoneKind = {
 	apart: number,
 	color: Color3,
 	deepColor: Color3,
+	-- How it looks. Standard: one ring, a tint and circling dashes.
+	-- BlackHole: a black floor, rings swirling both ways, a dark sphere.
+	-- Rainbow: rainbow rings cycling through the colours, and a beam of light.
+	style: ("Standard" | "BlackHole" | "Rainbow")?,
+	-- Never rolls by itself; only the owner can spawn it.
+	ownerOnly: boolean?,
+}
+
+export type AbilityInfo = {
+	id: string,
+	name: string,
+	icon: string,
+	key: Enum.KeyCode,
+	keyLabel: string,
+	-- Seconds before it can be used again.
+	cooldown: number,
+	description: string,
 }
 
 return table.freeze({
@@ -445,7 +462,41 @@ return table.freeze({
 				color = Color3.fromRGB(20, 20, 24),
 				deepColor = Color3.fromRGB(0, 0, 0),
 			}),
+			-- Owner only, from the Ring Spawn tab: a black hole.
+			table.freeze({
+				id = "BlackHole",
+				title = "100X BLACK HOLE",
+				multiplier = 100,
+				chance = 0,
+				maxActive = 1,
+				lifetime = 30,
+				radius = 16,
+				band = table.freeze({ 0.38, 0.9 }),
+				apart = math.rad(135),
+				color = Color3.fromRGB(150, 70, 255),
+				deepColor = Color3.fromRGB(12, 4, 24),
+				style = "BlackHole",
+				ownerOnly = true,
+			}),
+			-- Owner only: the rainbow zone.
+			table.freeze({
+				id = "Rainbow",
+				title = "1500X RAINBOW",
+				multiplier = 1500,
+				chance = 0,
+				maxActive = 1,
+				lifetime = 20,
+				radius = 18,
+				band = table.freeze({ 0.38, 0.9 }),
+				apart = math.rad(135),
+				color = Color3.fromRGB(255, 255, 255),
+				deepColor = Color3.fromRGB(255, 90, 210),
+				style = "Rainbow",
+				ownerOnly = true,
+			}),
 		}) :: { ZoneKind },
+		-- The most zones there can be at once, counting the owner's.
+		MAX_TOTAL = 12,
 	}),
 
 	-- Time orbs: floating on the snow now and then. Walk into one to take the
@@ -514,6 +565,81 @@ return table.freeze({
 		MIN_REQUEST_GAP = 0.2,
 		-- Largest single deposit or withdrawal.
 		MAX_AMOUNT = 1e15,
+	}),
+
+	-- The Owner Sword's abilities, on the ABILITIES page of the SETTINGS tab
+	-- and on these keys. Only the owner, holding the Owner Sword, can use
+	-- them; the server checks both, and the cooldowns. Nobody standing on the
+	-- plaza is ever touched.
+	ABILITIES = table.freeze({
+		LIST = table.freeze({
+			table.freeze({
+				id = "Shockwave",
+				name = "Shockwave",
+				icon = "💥",
+				key = Enum.KeyCode.Z,
+				keyLabel = "Z",
+				cooldown = 6,
+				description = "A golden ring blasts everyone near you away.",
+			}),
+			table.freeze({
+				id = "Blink",
+				name = "Blink",
+				icon = "✨",
+				key = Enum.KeyCode.X,
+				keyLabel = "X",
+				cooldown = 3,
+				description = "Flash 25 studs forward.",
+			}),
+			table.freeze({
+				id = "Lightning",
+				name = "Lightning",
+				icon = "⚡",
+				key = Enum.KeyCode.C,
+				keyLabel = "C",
+				cooldown = 8,
+				description = "Strike the nearest enemy within 60 studs.",
+			}),
+			table.freeze({
+				id = "Freeze",
+				name = "Freeze",
+				icon = "❄️",
+				key = Enum.KeyCode.V,
+				keyLabel = "V",
+				cooldown = 12,
+				description = "Freeze everyone near you for 3 seconds.",
+			}),
+			table.freeze({
+				id = "Shield",
+				name = "Divine Shield",
+				icon = "🛡️",
+				key = Enum.KeyCode.B,
+				keyLabel = "B",
+				cooldown = 20,
+				description = "Heal to full and be untouchable for 5 seconds.",
+			}),
+			table.freeze({
+				id = "Meteor",
+				name = "Meteor",
+				icon = "☄️",
+				key = Enum.KeyCode.N,
+				keyLabel = "N",
+				cooldown = 10,
+				description = "Call a meteor down in front of you.",
+			}),
+		}) :: { AbilityInfo },
+		SHOCKWAVE_RADIUS = 22,
+		SHOCKWAVE_DAMAGE = 10,
+		BLINK_DISTANCE = 25,
+		LIGHTNING_RANGE = 60,
+		LIGHTNING_DAMAGE = 35,
+		FREEZE_RADIUS = 24,
+		FREEZE_SECONDS = 3,
+		SHIELD_SECONDS = 5,
+		METEOR_DISTANCE = 30,
+		METEOR_RADIUS = 12,
+		METEOR_DAMAGE = 45,
+		METEOR_FALL = 1.2,
 	}),
 
 	-- The SETTINGS tab.

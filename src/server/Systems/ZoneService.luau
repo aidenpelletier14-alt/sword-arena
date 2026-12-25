@@ -50,6 +50,8 @@ local WHERE: { [string]: string } = {
 	Red = "out among the trees",
 	Purple = "somewhere on the snow",
 	Black = "somewhere on the snow",
+	BlackHole = "somewhere on the snow",
+	Rainbow = "somewhere on the snow",
 }
 
 --------------------------------------------------------------------------------
@@ -121,6 +123,66 @@ local function stroke(label: TextLabel, thickness: number, color: Color3?)
 	outline.Parent = label
 end
 
+local RAINBOW = ColorSequence.new({
+	ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 70, 70)),
+	ColorSequenceKeypoint.new(0.17, Color3.fromRGB(255, 160, 50)),
+	ColorSequenceKeypoint.new(0.33, Color3.fromRGB(255, 235, 70)),
+	ColorSequenceKeypoint.new(0.5, Color3.fromRGB(80, 230, 110)),
+	ColorSequenceKeypoint.new(0.67, Color3.fromRGB(70, 170, 255)),
+	ColorSequenceKeypoint.new(0.83, Color3.fromRGB(150, 90, 255)),
+	ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 80, 200)),
+})
+
+local function rainbow(hue: number): Color3
+	return Color3.fromHSV(hue % 1, 0.9, 1)
+end
+
+-- A ring of short bars round the middle of `frame`, in its flat (X-Z) plane.
+-- `fill` is how much of each step a bar covers: 1 for an unbroken ring, less
+-- for dashes. `color` gives a bar its colour from how far round it is (0 to
+-- 1); `shimmer` marks the bars for the rainbow shimmer each client plays.
+local function ringOf(
+	name: string,
+	frame: CFrame,
+	radius: number,
+	width: number,
+	count: number,
+	fill: number,
+	color: (number) -> Color3,
+	parent: Instance,
+	shimmer: boolean?
+)
+	for step = 0, count - 1 do
+		local around = step / count
+		local a = around * math.pi * 2
+		local half = (math.pi / count) * fill
+		local p0 = frame * Vector3.new(math.cos(a - half) * radius, 0, math.sin(a - half) * radius)
+		local p1 = frame * Vector3.new(math.cos(a + half) * radius, 0, math.sin(a + half) * radius)
+		local bar = part(
+			name,
+			Vector3.new(width, 0.14, (p1 - p0).Magnitude + (if fill >= 1 then 0.04 else 0)),
+			CFrame.lookAt((p0 + p1) / 2, p1, frame.UpVector),
+			color(around),
+			parent
+		)
+		if shimmer then
+			bar:SetAttribute("RainbowHue", around)
+		end
+	end
+end
+
+-- A model of parts that each client spins slowly about the vertical through
+-- `center` (WorldController), so it moves smoothly without the server sending
+-- every frame.
+local function spinner(center: Vector3, speed: number, parent: Instance): Model
+	local spin = Instance.new("Model")
+	spin.Name = "Spinner"
+	spin:SetAttribute("SpinCenter", center)
+	spin:SetAttribute("SpinSpeed", speed)
+	spin.Parent = parent
+	return spin
+end
+
 local function buildZone(kind: ZoneKind, center: Vector3): (Model, TextLabel)
 	local model = Instance.new("Model")
 	model.Name = `{kind.id}TimeZone`
@@ -128,60 +190,187 @@ local function buildZone(kind: ZoneKind, center: Vector3): (Model, TextLabel)
 
 	local radius = kind.radius
 	local floor = center + Vector3.new(0, 0.16, 0)
+	local flat = CFrame.new(floor)
+	local style = kind.style or "Standard"
 	-- The black zone needs light lettering and a darker tint to read.
 	local dark = kind.color.R + kind.color.G + kind.color.B < 0.4
-
-	-- The edge: one thin, unbroken ring.
-	local segments = math.max(28, math.floor(radius * 2.6))
-	for step = 0, segments - 1 do
-		local a0 = step / segments * math.pi * 2
-		local a1 = (step + 1) / segments * math.pi * 2
-		local p0 = floor + Vector3.new(math.cos(a0) * radius, 0, math.sin(a0) * radius)
-		local p1 = floor + Vector3.new(math.cos(a1) * radius, 0, math.sin(a1) * radius)
-		part(
-			"Ring",
-			Vector3.new(0.5, 0.14, (p1 - p0).Magnitude + 0.04),
-			CFrame.lookAt((p0 + p1) / 2, p1),
-			kind.color,
-			model
-		)
+	local function solid(color: Color3): (number) -> Color3
+		return function()
+			return color
+		end
 	end
 
-	-- A soft tint over the snow inside, so the area reads as a zone. Plain
-	-- plastic, not neon, and no light: tinted, not glowing.
+	-- The floor of the zone: a tint over the snow, plain plastic rather than
+	-- neon, and no light.
 	local fill = part(
 		"Fill",
 		Vector3.new(0.06, radius * 2, radius * 2),
 		CFrame.new(floor - Vector3.new(0, 0.05, 0)) * CFrame.Angles(0, 0, math.rad(90)),
-		kind.color,
+		if style == "BlackHole" then kind.deepColor else kind.color,
 		model
 	)
 	fill.Material = Enum.Material.SmoothPlastic
 	fill.Shape = Enum.PartType.Cylinder
-	-- The black zone is black: a near-solid floor, not a grey tint.
-	fill.Transparency = if dark then 0.12 else 0.8
 
-	-- The part that circles: a ring of dashes just inside the edge. Each
-	-- client spins it slowly (WorldController), so it moves smoothly without
-	-- the server sending every frame.
-	local spinner = Instance.new("Model")
-	spinner.Name = "Spinner"
-	spinner:SetAttribute("SpinCenter", floor)
-	spinner:SetAttribute("SpinSpeed", 0.5)
-	spinner.Parent = model
-	local dashes = 14
-	local inner = radius - 1.4
-	for index = 0, dashes - 1 do
-		local a = index / dashes * math.pi * 2
-		local half = (math.pi / dashes) * 0.55
-		local p0 = floor + Vector3.new(math.cos(a - half) * inner, 0, math.sin(a - half) * inner)
-		local p1 = floor + Vector3.new(math.cos(a + half) * inner, 0, math.sin(a + half) * inner)
-		part(
+	-- What the sparkles look like.
+	local sparkleColor = ColorSequence.new(kind.color)
+	local sparkleGlow = if dark then 0 else 0.6
+	local sparkleRate = 3 + radius * 0.3
+
+	if style == "BlackHole" then
+		-- A black floor ringed in purple, three rings of dashes swirling at
+		-- different speeds and both ways, and a dark sphere hanging over the
+		-- middle with a tilted ring spinning round it.
+		fill.Transparency = 0.05
+		ringOf(
+			"Ring",
+			flat,
+			radius,
+			0.6,
+			math.max(28, math.floor(radius * 2.6)),
+			1,
+			solid(kind.color),
+			model
+		)
+		ringOf(
 			"Dash",
-			Vector3.new(0.42, 0.12, (p1 - p0).Magnitude),
-			CFrame.lookAt((p0 + p1) / 2, p1),
-			kind.color,
-			spinner
+			flat,
+			radius - 1.6,
+			0.45,
+			16,
+			0.55,
+			solid(kind.color),
+			spinner(floor, 1.4, model)
+		)
+		ringOf(
+			"Dash",
+			flat,
+			radius * 0.62,
+			0.4,
+			12,
+			0.5,
+			solid(Color3.fromRGB(255, 70, 200)),
+			spinner(floor, -2.2, model)
+		)
+		ringOf(
+			"Dash",
+			flat,
+			radius * 0.32,
+			0.35,
+			8,
+			0.5,
+			solid(Color3.fromRGB(220, 180, 255)),
+			spinner(floor, 3.4, model)
+		)
+
+		local heart = floor + Vector3.new(0, 4.5, 0)
+		local core =
+			part("Singularity", Vector3.new(5, 5, 5), CFrame.new(heart), Color3.new(0, 0, 0), model)
+		core.Material = Enum.Material.SmoothPlastic
+		core.Shape = Enum.PartType.Ball
+		ringOf(
+			"Disc",
+			CFrame.new(heart) * CFrame.Angles(math.rad(18), 0, math.rad(10)),
+			3.8,
+			0.35,
+			28,
+			1,
+			solid(Color3.fromRGB(255, 120, 230)),
+			spinner(heart, 2.5, model)
+		)
+
+		sparkleColor = ColorSequence.new(Color3.fromRGB(150, 70, 255), Color3.fromRGB(30, 10, 60))
+		sparkleGlow = 0.3
+	elseif style == "Rainbow" then
+		-- Rainbow everything, shimmering through the colours: the ring, two
+		-- rings of dashes turning opposite ways, a halo above, and a tall beam
+		-- of light in the middle.
+		-- A night-sky floor, so the colours stand out against the snow.
+		fill.Color = Color3.fromRGB(22, 16, 54)
+		fill.Transparency = 0.3
+		ringOf(
+			"Ring",
+			flat,
+			radius,
+			0.85,
+			math.max(36, math.floor(radius * 2.6)),
+			1,
+			rainbow,
+			model,
+			true
+		)
+		ringOf("Dash", flat, radius - 1.8, 0.6, 18, 0.55, rainbow, spinner(floor, 0.9, model), true)
+		ringOf(
+			"Dash",
+			flat,
+			radius * 0.6,
+			0.55,
+			12,
+			0.5,
+			rainbow,
+			spinner(floor, -1.5, model),
+			true
+		)
+
+		local haloAt = floor + Vector3.new(0, 7, 0)
+		ringOf(
+			"Halo",
+			CFrame.new(haloAt) * CFrame.Angles(math.rad(12), 0, 0),
+			5,
+			0.4,
+			24,
+			1,
+			rainbow,
+			spinner(haloAt, 1.2, model),
+			true
+		)
+
+		local beam = part(
+			"Beam",
+			Vector3.new(36, 2.2, 2.2),
+			CFrame.new(floor + Vector3.new(0, 18, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+			rainbow(0),
+			model
+		)
+		beam.Shape = Enum.PartType.Cylinder
+		beam.Transparency = 0.55
+		beam:SetAttribute("RainbowHue", 0)
+		local core = part(
+			"BeamCore",
+			Vector3.new(36, 0.8, 0.8),
+			CFrame.new(floor + Vector3.new(0, 18, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+			Color3.new(1, 1, 1),
+			model
+		)
+		core.Shape = Enum.PartType.Cylinder
+		core.Transparency = 0.3
+
+		sparkleColor = RAINBOW
+		sparkleGlow = 1
+		sparkleRate = 14
+	else
+		-- One thin, unbroken ring, a soft tint, and a ring of dashes just
+		-- inside the edge, circling slowly.
+		fill.Transparency = if dark then 0.12 else 0.8
+		ringOf(
+			"Ring",
+			flat,
+			radius,
+			0.5,
+			math.max(28, math.floor(radius * 2.6)),
+			1,
+			solid(kind.color),
+			model
+		)
+		ringOf(
+			"Dash",
+			flat,
+			radius - 1.4,
+			0.42,
+			14,
+			0.55,
+			solid(kind.color),
+			spinner(floor, 0.5, model)
 		)
 	end
 
@@ -197,7 +386,7 @@ local function buildZone(kind: ZoneKind, center: Vector3): (Model, TextLabel)
 	emitter.Transparency = 1
 
 	local sparkles = Instance.new("ParticleEmitter")
-	sparkles.Rate = 3 + radius * 0.3
+	sparkles.Rate = sparkleRate
 	sparkles.Lifetime = NumberRange.new(1.2, 2.2)
 	sparkles.Speed = NumberRange.new(1.5, 3.5)
 	sparkles.EmissionDirection = Enum.NormalId.Top
@@ -210,8 +399,8 @@ local function buildZone(kind: ZoneKind, center: Vector3): (Model, TextLabel)
 		NumberSequenceKeypoint.new(0, 0.1),
 		NumberSequenceKeypoint.new(1, 1),
 	})
-	sparkles.Color = ColorSequence.new(kind.color)
-	sparkles.LightEmission = if dark then 0 else 0.6
+	sparkles.Color = sparkleColor
+	sparkles.LightEmission = sparkleGlow
 	sparkles:SetAttribute("VisualEffect", true)
 	sparkles.Parent = emitter
 
@@ -253,15 +442,23 @@ local function buildZone(kind: ZoneKind, center: Vector3): (Model, TextLabel)
 	title.TextColor3 = Color3.new(1, 1, 1)
 	title.Text = `{kind.title} ZONE`
 	title.Parent = sign
-	stroke(title, 3, if dark then Color3.fromRGB(235, 235, 240) else nil)
+	stroke(title, 3, if dark or style == "BlackHole" then Color3.fromRGB(235, 235, 240) else nil)
 
 	-- Light at the top fading to the deep colour, like the reference signs.
-	-- The black zone is black all the way down, outlined in white.
+	-- The black zone is black all the way down, outlined in white; the
+	-- rainbow zone is a rainbow that turns.
 	local gradient = Instance.new("UIGradient")
-	gradient.Color = if dark
-		then ColorSequence.new(Color3.fromRGB(60, 60, 68), kind.deepColor)
-		else ColorSequence.new(kind.color, kind.deepColor)
-	gradient.Rotation = 90
+	if style == "Rainbow" then
+		gradient.Color = RAINBOW
+		gradient:SetAttribute("RainbowShift", true)
+	elseif dark then
+		gradient.Color = ColorSequence.new(Color3.fromRGB(60, 60, 68), kind.deepColor)
+	else
+		gradient.Color = ColorSequence.new(kind.color, kind.deepColor)
+	end
+	if style ~= "Rainbow" then
+		gradient.Rotation = 90
+	end
 	gradient.Parent = title
 
 	local countdown = Instance.new("TextLabel")
@@ -290,10 +487,12 @@ end
 
 -- A spot in this kind's band that keeps clear of every live zone and, for
 -- zones of the same kind, at least `apart` radians round the arena from them.
-local function findSpot(kind: ZoneKind): Vector3?
+-- Somewhere for a zone, clear of the others. `relaxed` (the owner spawning
+-- one) drops the rule that two of a kind sit across the map from each other.
+local function findSpot(kind: ZoneKind, relaxed: boolean): Vector3?
 	local siblings: { number } = {}
 	for _, zone in active do
-		if zone.kind.id == kind.id then
+		if zone.kind.id == kind.id and not relaxed then
 			table.insert(siblings, ArenaService.angleOf(zone.center))
 		end
 	end
@@ -321,7 +520,8 @@ local function findSpot(kind: ZoneKind): Vector3?
 				break
 			end
 			if
-				zone.kind.id == kind.id
+				not relaxed
+				and zone.kind.id == kind.id
 				and angleBetween(ArenaService.angleOf(spot), ArenaService.angleOf(zone.center))
 					< kind.apart
 			then
@@ -355,10 +555,16 @@ local function countdownText(zone: Zone, left: number): string
 end
 
 -- Places a zone of the given kind on the floor. Returns its model, or nil if
--- that kind is at its cap or there is no room.
-function ZoneService.spawnZone(id: string): Model?
+-- that kind is at its cap or there is no room. `spawnedBy` is the owner, from
+-- the Ring Spawn tab: their zones may go past a kind's cap (not past
+-- MAX_TOTAL), and the whole server is told who spawned it. The owner-only
+-- kinds appear no other way.
+function ZoneService.spawnZone(id: string, spawnedBy: Player?): Model?
 	local kind = byId[id]
-	if not kind or ZoneService.countOf(id) >= kind.maxActive then
+	if not kind or #active >= ZONES.MAX_TOTAL then
+		return nil
+	end
+	if not spawnedBy and (kind.ownerOnly or ZoneService.countOf(id) >= kind.maxActive) then
 		return nil
 	end
 
@@ -367,7 +573,7 @@ function ZoneService.spawnZone(id: string): Model?
 		return nil
 	end
 
-	local spot = findSpot(kind)
+	local spot = findSpot(kind, spawnedBy ~= nil)
 	if not spot then
 		return nil
 	end
@@ -384,7 +590,12 @@ function ZoneService.spawnZone(id: string): Model?
 	model.Parent = folder
 	table.insert(active, zone)
 
-	notice:FireAllClients(`A {kind.title} zone appeared {WHERE[kind.id] or "on the snow"}!`)
+	local where = WHERE[kind.id] or "on the snow"
+	if spawnedBy then
+		notice:FireAllClients(`👑 {spawnedBy.DisplayName} spawned a {kind.title} zone {where}!`)
+	else
+		notice:FireAllClients(`A {kind.title} zone appeared {where}!`)
+	end
 	return model
 end
 

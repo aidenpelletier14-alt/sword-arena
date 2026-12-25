@@ -1172,10 +1172,12 @@ local function onSwingRequested(player: Player, rawKind: unknown)
 	end
 
 	-- Attacking gives up spawn protection; otherwise you could farm kills from
-	-- inside a forcefield.
-	local shield = rig.character:FindFirstChildOfClass("ForceField")
-	if shield then
-		shield:Destroy()
+	-- inside a forcefield. The owner's Divine Shield is an ability, not spawn
+	-- protection, and lasts its full time.
+	for _, child in rig.character:GetChildren() do
+		if child:IsA("ForceField") and child.Name ~= "DivineShield" then
+			child:Destroy()
+		end
 	end
 
 	swingEffect:FireAllClients(rig.character, kind)
@@ -1534,6 +1536,31 @@ local function onDied(victim: Player)
 		stolen = if stolen > 0 then stolen else nil,
 	}
 	killFeed:FireAllClients(entry)
+end
+
+-- Damage from something other than a swing -- an Owner Sword ability. Same
+-- rules as a sword hit: nobody on the plaza or under a forcefield is hurt, and
+-- a kill is credited to `attacker`, who takes the victim's carried time.
+-- Returns whether it landed.
+function SwordService.dealDamage(
+	attacker: Player,
+	victim: Player,
+	amount: number,
+	kind: SwingKind
+): boolean
+	local rig = Character.rig(victim.Character)
+	if not rig or victim == attacker then
+		return false
+	end
+	if
+		rig.character:FindFirstChildOfClass("ForceField") or ArenaService.isSafe(rig.root.Position)
+	then
+		return false
+	end
+	lastDamagedBy[victim] = { attacker = attacker, kind = kind, at = os.clock() }
+	rig.humanoid:TakeDamage(amount)
+	hitSpark:FireAllClients(rig.character, "Owner")
+	return true
 end
 
 -- Seconds since this player was last hit, or nil if not recently. The bank

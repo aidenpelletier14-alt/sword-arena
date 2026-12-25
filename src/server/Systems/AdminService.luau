@@ -27,6 +27,7 @@ local Config = require(Shared:WaitForChild("Config"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 
 local TimeService = require(script.Parent:WaitForChild("TimeService"))
+local ZoneService = require(script.Parent:WaitForChild("ZoneService"))
 
 local ADMIN = Config.ADMIN
 
@@ -242,7 +243,27 @@ local COMMANDS: { [string]: Command } = {}
 COMMANDS.help = {
 	usage = "/help",
 	run = function()
-		return "Commands: /give_time  /give_others_time  /set_time  /kick  /ban  /timeout  /unban"
+		return "Commands: /give_time  /give_others_time  /set_time  /kick  /ban  /timeout  /unban  /spawn_ring"
+	end,
+}
+
+-- Spawns a time zone somewhere on the snow, any kind, including the owner's
+-- own 100x black hole and 1500x rainbow. The whole server is told.
+COMMANDS.spawn_ring = {
+	usage = "/spawn_ring <kind>",
+	run = function(caller, args)
+		local wanted = string.lower(args[1] or "")
+		local names: { string } = {}
+		for _, kind in Config.ZONES.KINDS do
+			table.insert(names, kind.id)
+			if string.lower(kind.id) == wanted then
+				if ZoneService.spawnZone(kind.id, caller) then
+					return `Spawned a {kind.title} zone.`
+				end
+				return "That failed: there's no room for another zone right now."
+			end
+		end
+		return `Usage: /spawn_ring <kind>  kinds: {table.concat(names, ", ")}`
 	end,
 }
 
@@ -462,6 +483,9 @@ local PANEL_ACTIONS: { [string]: (target: string, value: string, reason: string)
 	end,
 	unban = function(_target, value)
 		return `/unban {value}`
+	end,
+	spawnring = function(_target, value)
+		return `/spawn_ring {value}`
 	end,
 }
 

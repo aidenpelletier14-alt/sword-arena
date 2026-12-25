@@ -45,6 +45,15 @@ local EVENTS: { [string]: boolean } = {
 	RequestBank = true,
 	-- server -> one client: what the bank did, and whether it worked.
 	BankReply = true,
+	-- client -> server: use an Owner Sword ability. Carries only its id; the
+	-- server checks the sender is the owner holding the Owner Sword, and the
+	-- cooldown.
+	UseAbility = true,
+	-- server -> the owner: whether the ability went off, a message, and its
+	-- cooldown.
+	AbilityReply = true,
+	-- server -> clients: draw an ability's effect.
+	AbilityEffect = true,
 }
 
 local Remotes = {}

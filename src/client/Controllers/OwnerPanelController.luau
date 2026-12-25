@@ -1,7 +1,7 @@
 --!strict
 -- The owner's control panel. An OWNER tab at the top of the right edge opens it; tabs
 -- along the top, in order -- Give Time to Me, Give Time to Everyone, Ban,
--- Timeout, Kick -- each open one page that does one job: a short explanation,
+-- Timeout, Kick, Ring Spawn -- each open one page that does one job: a short explanation,
 -- the inputs it needs, and one big button that says exactly what it will do.
 -- A status bar along the bottom shows what the server did.
 --
@@ -15,6 +15,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("Config"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 
 local HudController = require(script.Parent:WaitForChild("HudController"))
@@ -46,6 +47,7 @@ local TABS = {
 	{ id = "Ban", icon = "⛔", label = "Ban" },
 	{ id = "Timeout", icon = "⏳", label = "Timeout" },
 	{ id = "Kick", icon = "👢", label = "Kick" },
+	{ id = "Rings", icon = "🌀", label = "Ring\nSpawn" },
 }
 
 local AMOUNT_CHIPS = { "100", "1k", "10k", "100k", "1m", "10m" }
@@ -706,6 +708,87 @@ local function buildKick(page: Frame)
 	end)
 end
 
+local function buildRings(page: Frame)
+	pageHeader(
+		page,
+		"Ring Spawn",
+		"Spawns a time zone somewhere on the snow, right now. Everyone in the server is told you spawned it. The 100x black hole and the 1500x rainbow only ever appear when you spawn them."
+	)
+
+	local columns, width, height, gap = 3, 240, 104, 10
+	for index, kind in Config.ZONES.KINDS do
+		local column = (index - 1) % columns
+		local row = (index - 1) // columns
+		local style = kind.style or "Standard"
+		local dark = kind.color.R + kind.color.G + kind.color.B < 0.4
+		local face = if style == "BlackHole"
+			then Color3.fromRGB(40, 16, 70)
+			elseif dark then Color3.fromRGB(26, 26, 30)
+			else kind.deepColor
+
+		local b = button(
+			`Ring_{kind.id}`,
+			page,
+			UDim2.fromOffset(column * (width + gap), 84 + row * (height + gap)),
+			UDim2.fromOffset(width, height),
+			face,
+			""
+		)
+		b.TextTransparency = 1
+		ring(b, if style == "BlackHole" then kind.color else Color3.fromRGB(255, 255, 255), 1.5).Transparency =
+			0.5
+		if style == "Rainbow" then
+			b.BackgroundColor3 = Color3.new(1, 1, 1)
+			local gradient = Instance.new("UIGradient")
+			gradient.Color = ColorSequence.new({
+				ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 70, 70)),
+				ColorSequenceKeypoint.new(0.25, Color3.fromRGB(255, 220, 60)),
+				ColorSequenceKeypoint.new(0.5, Color3.fromRGB(70, 220, 110)),
+				ColorSequenceKeypoint.new(0.75, Color3.fromRGB(70, 160, 255)),
+				ColorSequenceKeypoint.new(1, Color3.fromRGB(200, 80, 255)),
+			})
+			gradient.Parent = b
+		end
+
+		local multiplier = text(
+			"Multiplier",
+			b,
+			UDim2.fromScale(0.06, 0.1),
+			UDim2.fromScale(0.88, 0.5),
+			Enum.Font.FredokaOne,
+			INK.text
+		)
+		multiplier.TextXAlignment = Enum.TextXAlignment.Center
+		multiplier.Text = `{kind.multiplier}X`
+		local outline = Instance.new("UIStroke")
+		outline.Color = Color3.fromRGB(20, 16, 30)
+		outline.Thickness = 1.5
+		outline.Parent = multiplier
+
+		local name = text(
+			"KindName",
+			b,
+			UDim2.fromScale(0.06, 0.62),
+			UDim2.fromScale(0.88, 0.26),
+			Enum.Font.GothamBold,
+			INK.text
+		)
+		name.TextXAlignment = Enum.TextXAlignment.Center
+		name.Text = if style == "BlackHole"
+			then "BLACK HOLE"
+			elseif style == "Rainbow" then "RAINBOW"
+			else `{string.upper(kind.id)} · {kind.lifetime}s`
+		local nameOutline = Instance.new("UIStroke")
+		nameOutline.Color = Color3.fromRGB(20, 16, 30)
+		nameOutline.Thickness = 1
+		nameOutline.Parent = name
+
+		b.Activated:Connect(function()
+			send("spawnring", "", kind.id, "")
+		end)
+	end
+end
+
 --------------------------------------------------------------------------------
 -- The panel
 --------------------------------------------------------------------------------
@@ -889,6 +972,7 @@ local function build()
 		Ban = buildBan,
 		Timeout = buildTimeout,
 		Kick = buildKick,
+		Rings = buildRings,
 	}
 	for _, info in TABS do
 		local page = Instance.new("Frame")

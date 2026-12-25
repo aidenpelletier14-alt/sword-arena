@@ -2,6 +2,7 @@
 -- Small things in the world that only your own screen needs:
 --   * each time zone's ring of dashes circling slowly,
 --   * orbs bobbing gently,
+--   * the rainbow zone shimmering through the colours,
 --   * visual effects (snowfall, sparkles, flames) on or off, from Settings,
 --   * outlines round other players' hitboxes, from Settings.
 --
@@ -36,6 +37,9 @@ local WorldController = {}
 
 local spinners: { Spinner } = {}
 local bobbers: { Bobber } = {}
+type Shimmer = { part: BasePart, hue: number }
+local shimmers: { Shimmer } = {}
+local turningGradients: { UIGradient } = {}
 local hitboxFolder: Folder
 local hitboxes: { [Player]: SelectionBox } = {}
 
@@ -69,6 +73,15 @@ end
 --------------------------------------------------------------------------------
 
 local function track(instance: Instance)
+	if instance:IsA("BasePart") then
+		local hue = instance:GetAttribute("RainbowHue")
+		if typeof(hue) == "number" then
+			table.insert(shimmers, { part = instance, hue = hue })
+		end
+	elseif instance:IsA("UIGradient") and instance:GetAttribute("RainbowShift") == true then
+		table.insert(turningGradients, instance)
+	end
+
 	if instance.Name == "Spinner" then
 		local center = instance:GetAttribute("SpinCenter")
 		local speed = instance:GetAttribute("SpinSpeed")
@@ -107,6 +120,23 @@ end
 
 -- Moves everything for this frame. Exposed for the smoke test.
 function WorldController.step(now: number)
+	for index = #shimmers, 1, -1 do
+		local shimmer = shimmers[index]
+		if shimmer.part.Parent == nil then
+			table.remove(shimmers, index)
+		else
+			shimmer.part.Color = Color3.fromHSV((shimmer.hue + now * 0.25) % 1, 0.9, 1)
+		end
+	end
+	for index = #turningGradients, 1, -1 do
+		local gradient = turningGradients[index]
+		if gradient.Parent == nil then
+			table.remove(turningGradients, index)
+		else
+			gradient.Rotation = (now * 90) % 360
+		end
+	end
+
 	for index = #spinners, 1, -1 do
 		local spinner = spinners[index]
 		if spinner.model.Parent == nil then
@@ -194,6 +224,11 @@ function WorldController.start()
 		-- moment so they are all there.
 		if descendant.Name == "Spinner" or descendant:GetAttribute("BobCenter") ~= nil then
 			task.delay(0.2, track, descendant)
+		elseif
+			descendant:GetAttribute("RainbowHue") ~= nil
+			or descendant:GetAttribute("RainbowShift") ~= nil
+		then
+			track(descendant)
 		end
 	end)
 

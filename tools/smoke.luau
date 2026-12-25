@@ -103,6 +103,8 @@ roblox.implementMethod("Model", "PivotTo", function(self, target)
 	for _, d in self:GetDescendants() do
 		if d:IsA("BasePart") then
 			d.CFrame = target * current:Inverse() * d.CFrame
+			-- Roblox keeps Position in step with CFrame; Lune does not.
+			pcall(function() d.Position = d.CFrame.Position end)
 		end
 	end
 end)
@@ -253,6 +255,7 @@ for _, pair in {
 	{ "Instance", "Destroying" }, { "Tool", "Activated" }, { "Instance", "ChildAdded" },
 	{ "Humanoid", "Died" }, { "BasePart", "Touched" },
 	{ "Instance", "DescendantAdded" }, { "RunService", "Heartbeat" }, { "GuiButton", "MouseButton1Down" },
+	{ "UserInputService", "InputBegan" },
 } do
 	roblox.implementProperty(pair[1], pair[2], function(instance)
 		return signal(`{harnessId(instance)}::{pair[2]}`)
@@ -567,7 +570,7 @@ elseif runClient then
 	local function page(id) return panelRoot:FindFirstChild(`Page_{id}`) end
 	local function press(b) b.Activated:Fire(); ownerPanel.refresh() end
 
-	step("five tabs along the top, in order", function()
+	step("six tabs along the top, in order", function()
 		ownerPanel.setOpen(true)
 		local bar = panelRoot:FindFirstChild("Tabs")
 		local order = {}
@@ -576,13 +579,13 @@ elseif runClient then
 		end
 		local got = table.concat(order, " | ")
 		print(`  info  tabs: {got}`)
-		assert(got == "Give Time to Me | Give Time to Everyone | Ban | Timeout | Kick", "tabs are wrong or out of order")
+		assert(got == "Give Time to Me | Give Time to Everyone | Ban | Timeout | Kick | Ring Spawn", "tabs are wrong or out of order")
 	end)
 
 	step("each tab shows only its own page", function()
-		for _, id in { "GiveMe", "GiveAll", "Ban", "Timeout", "Kick" } do
+		for _, id in { "GiveMe", "GiveAll", "Ban", "Timeout", "Kick", "Rings" } do
 			ownerPanel.selectTab(id)
-			for _, other in { "GiveMe", "GiveAll", "Ban", "Timeout", "Kick" } do
+			for _, other in { "GiveMe", "GiveAll", "Ban", "Timeout", "Kick", "Rings" } do
 				assert(page(other).Visible == (other == id), `{other} visible while on {id}`)
 			end
 		end
@@ -641,6 +644,22 @@ elseif runClient then
 		press(go)
 		local a = lastAction()
 		assert(a[1] == "timeout" and a[2] == "Bob" and a[3] == "1h", "wrong timeout sent")
+	end)
+
+	step("Ring Spawn: a button for every ring, each sending spawnring", function()
+		ownerPanel.selectTab("Rings")
+		local ringConfig = requireModule(Shared:FindFirstChild("Config"))
+		for _, kind in ringConfig.ZONES.KINDS do
+			local b = page("Rings"):FindFirstChild(`Ring_{kind.id}`)
+			assert(b, `no button for {kind.id}`)
+			assert(b:FindFirstChild("Multiplier").Text == `{kind.multiplier}X`, `{kind.id} button shows the wrong multiplier`)
+		end
+		local before = #firedToServer
+		press(page("Rings"):FindFirstChild("Ring_BlackHole"))
+		local call = firedToServer[#firedToServer]
+		assert(#firedToServer == before + 1 and call.remote == "AdminAction", "no AdminAction sent")
+		assert(call.args[1] == "spawnring" and call.args[3] == "BlackHole", "the black hole button sent the wrong thing")
+		assert(page("Rings"):FindFirstChild("Ring_Rainbow"):FindFirstChildOfClass("UIGradient"), "the rainbow button is not a rainbow")
 	end)
 
 	step("Kick: sends the reason", function()
@@ -807,7 +826,7 @@ elseif runClient then
 		assert(camera.FieldOfView == 120, "the camera did not change")
 		settings.set("fov", 10)
 		assert(settings.get("fov") == ClientConfig.SETTINGS.FOV_MIN, "fov went below the minimum")
-		settingsPanel:FindFirstChild("Fov"):FindFirstChild("Plus").Activated:Fire()
+		settingsPanel:FindFirstChild("Fov", true):FindFirstChild("Plus").Activated:Fire()
 		assert(settings.get("fov") == ClientConfig.SETTINGS.FOV_MIN + 5, "+ did not step the fov")
 		settings.set("fov", 70)
 	end)
@@ -821,7 +840,7 @@ elseif runClient then
 
 	step("visual effects: on by default; off stops snow and sparkles", function()
 		assert(settings.get("effects") == true, "effects are not on by default")
-		local toggle = settingsPanel:FindFirstChild("Effects"):FindFirstChild("Toggle")
+		local toggle = settingsPanel:FindFirstChild("Effects", true):FindFirstChild("Toggle")
 		assert(toggle.Text == "ON", "the switch does not say ON")
 		toggle.Activated:Fire()
 		assert(settings.get("effects") == false and effect.Enabled == false, "turning effects off left an effect on")
@@ -902,6 +921,77 @@ elseif runClient then
 		assert(settings.get("cps") == 1, "CPS went below 1")
 	end)
 
+	local abilityController
+	step("require AbilityController, init() and start()", function()
+		abilityController = requireModule(controllers:FindFirstChild("AbilityController"))
+		abilityController.init()
+		abilityController.start()
+	end)
+
+	step("the ABILITIES page sits under SETTINGS, for the owner", function()
+		local bar = settingsPanel:FindFirstChild("PageBar")
+		local abilitiesTab = bar:FindFirstChild("PageTab_Abilities")
+		assert(abilitiesTab and abilitiesTab.Visible, "no ABILITIES tab for the owner")
+		settings.setOpen(true)
+		abilitiesTab.Activated:Fire()
+		local abilityPage = settingsPanel:FindFirstChild("Page_Abilities")
+		assert(abilityPage.Visible and not settingsPanel:FindFirstChild("Page_General").Visible, "the page did not switch")
+		local rowsFound = 0
+		for _, child in abilityPage:GetChildren() do
+			if child.Name:match("^Ability_") then rowsFound += 1 end
+		end
+		assert(rowsFound >= 5, `{rowsFound} abilities listed`)
+	end)
+
+	step("abilities: nothing is sent without the Owner Sword; USE and the keys send it", function()
+		local function used()
+			local list = {}
+			for _, call in firedToServer do
+				if call.remote == "UseAbility" then table.insert(list, call.args[1]) end
+			end
+			return list
+		end
+		local abilityPage = settingsPanel:FindFirstChild("Page_Abilities")
+		local before = #used()
+		abilityPage:FindFirstChild("Ability_Shockwave"):FindFirstChild("Use").Activated:Fire()
+		assert(#used() == before, "used an ability while holding a normal sword")
+		assert(abilityPage:FindFirstChild("Status").Text:find("Hold the Owner Sword"), "no hint about the Owner Sword")
+
+		tool:SetAttribute("SwordId", "Owner")
+		abilityPage:FindFirstChild("Ability_Shockwave"):FindFirstChild("Use").Activated:Fire()
+		local list = used()
+		assert(#list == before + 1 and list[#list] == "Shockwave", "USE did not send Shockwave")
+
+		local input = game:GetService("UserInputService")
+		input.InputBegan:Fire({ KeyCode = roblox.Enum.KeyCode.X, UserInputType = roblox.Enum.UserInputType.Keyboard }, false)
+		list = used()
+		assert(list[#list] == "Blink", "the X key did not send Blink")
+		input.InputBegan:Fire({ KeyCode = roblox.Enum.KeyCode.C, UserInputType = roblox.Enum.UserInputType.Keyboard }, true)
+		assert(#used() == #list, "a key typed into a text box used an ability")
+
+		remotesFolder:FindFirstChild("AbilityReply").OnClientEvent:Fire("Shockwave", true, "Shockwave hit 1.", 6)
+		taskLib.wait(0.3)
+		local text = abilityPage:FindFirstChild("Ability_Shockwave"):FindFirstChild("Use").Text
+		assert(text:find("s$"), `the cooldown is not shown: "{text}"`)
+		tool:SetAttribute("SwordId", "Regular")
+	end)
+
+	step("every ability's effect draws without an error", function()
+		local friend = workspace:FindFirstChild("FriendCharacter")
+		for id, data in {
+			Shockwave = { at = roblox.Vector3.new(0, 505, 60), radius = 22 },
+			Blink = { from = roblox.Vector3.new(0, 505, 60), to = roblox.Vector3.new(0, 505, 85) },
+			Lightning = { at = roblox.Vector3.new(0, 505, 80) },
+			Freeze = { at = roblox.Vector3.new(0, 505, 60), radius = 24 },
+			Shield = { character = character, seconds = 0.2 },
+			Meteor = { at = roblox.Vector3.new(0, 502, 90), fall = 0.1, radius = 12 },
+		} do
+			abilityController.drawEffect(id, data)
+		end
+		taskLib.wait(0.3)
+		assert(friend == nil or friend.Parent ~= nil, "drawing effects broke the world")
+	end)
+
 	step("the shop: every sword with a 3D icon, and no see-through box behind any", function()
 		local list = playerGui:FindFirstChild("SwordArenaHud"):FindFirstChild("SwordShop"):FindFirstChild("List")
 		assert(list and list:IsA("ScrollingFrame"), "the shop does not scroll")
@@ -923,7 +1013,7 @@ else
 	local Systems = game:GetService("ServerScriptService"):FindFirstChild("Server"):FindFirstChild("Systems")
 	step("Remotes.build()", function() Remotes.build() end)
 
-	local names = { "StatsService", "ArenaService", "ZoneService", "TimeService", "SwordService", "AdminService", "NametagService", "LeaderboardService", "BankService", "OrbService", "DataService" }
+	local names = { "StatsService", "ArenaService", "ZoneService", "TimeService", "SwordService", "AdminService", "NametagService", "LeaderboardService", "BankService", "OrbService", "AbilityService", "DataService" }
 	for _, name in names do
 		step(`require {name}`, function() systems[name] = requireModule(Systems:FindFirstChild(name)) end)
 	end
@@ -934,7 +1024,7 @@ else
 	end
 	-- TimeService.start() is an endless loop, so it is left out. ZoneService
 	-- starts its loop in a task that waits first, which is harmless here.
-	for _, name in { "ArenaService", "SwordService", "ZoneService", "AdminService", "NametagService", "LeaderboardService", "BankService", "OrbService", "DataService" } do
+	for _, name in { "ArenaService", "SwordService", "ZoneService", "AdminService", "NametagService", "LeaderboardService", "BankService", "OrbService", "AbilityService", "DataService" } do
 		if systems[name] and systems[name].start then
 			step(`{name}.start()`, function() systems[name].start() end)
 		end
@@ -1705,6 +1795,194 @@ if not runClient and not runBoot and workspace:FindFirstChild("Arena") then
 		end
 		print(`  info  {zonesSeen} zones checked`)
 		assert(zonesSeen >= 4, "too few zones to check")
+	end)
+
+	-- Owner Sword abilities -------------------------------------------------------
+	local abilities = systems.AbilityService
+	local A = Config.ABILITIES
+	local floorY = arenaService.floorTop()
+	-- A clear stretch of snow south of the plaza, facing away from it.
+	local heroStart = V3.new(0, floorY + 3, 60)
+	local hero, heroChar, heroRoot, heroHum = makePlayer("HeroTester", 24680)
+	players.PlayerAdded:Fire(hero)
+	hero:SetAttribute("IsOwner", true) -- what AdminService sets for the owner
+	heroChar.PrimaryPart = heroRoot
+	local function face(root, at, direction)
+		-- Lune's own lookAt points the wrong way; use the harness's fixed one.
+		root.CFrame = FixedCFrame.lookAt(at, at + direction)
+		root.Position = at
+	end
+	local foe, foeChar, foeRoot, foeHum = makePlayer("FoeTester", 13571)
+	players.PlayerAdded:Fire(foe)
+	dropShield(foeChar)
+	for _, prop in { { "WalkSpeed", 16 }, { "JumpPower", 50 }, { "JumpHeight", 7.2 } } do
+		pcall(function() (foeHum :: any)[prop[1]] = prop[2] end)
+	end
+	-- Everyone else onto the plaza, where abilities never reach.
+	local function clearField()
+		for _, other in players:GetPlayers() do
+			local character = other.Character
+			local root = character and character:FindFirstChild("HumanoidRootPart")
+			if other ~= hero and other ~= foe and root then
+				place(root, arenaService.spawnCFrame().Position)
+			end
+		end
+	end
+
+	step("abilities: only the owner, and only holding the Owner Sword", function()
+		clearField()
+		face(heroRoot, heroStart, V3.new(0, 0, 1))
+		local ok, msg = abilities.use(foe, "Shockwave")
+		assert(not ok and msg:find("Only the owner"), `stranger: {msg}`)
+		ok, msg = abilities.use(hero, "Shockwave")
+		assert(not ok and msg:find("Hold the Owner Sword"), `without the sword: {msg}`)
+		remotes:FindFirstChild("RequestSword").OnServerEvent:Fire(hero, "Owner")
+		local tool = hero:FindFirstChildOfClass("Backpack"):FindFirstChild("Sword")
+		tool.Parent = heroChar
+		assert(not (abilities.use(hero, "Nonsense")), "an unknown ability went off")
+		assert(not (abilities.use(hero, 123)), "a number went off as an ability")
+		assert(#A.LIST >= 5, "fewer than five abilities")
+		local seen = {}
+		for _, info in A.LIST do
+			assert(not seen[info.id] and not seen[info.keyLabel], `{info.id} repeats an id or key`)
+			seen[info.id], seen[info.keyLabel] = true, true
+		end
+	end)
+
+	step("Shockwave hurts and throws nearby enemies, then cools down", function()
+		face(foeRoot, heroStart + V3.new(0, 0, 6), V3.new(0, 0, 1))
+		foeHum.Health = 100
+		local ok, msg = abilities.use(hero, "Shockwave")
+		assert(ok, msg)
+		assert(foeHum.Health == 100 - A.SHOCKWAVE_DAMAGE, `foe health {foeHum.Health}`)
+		assert(foeRoot:FindFirstChild("AbilityPush"), "the foe was not thrown")
+		local again, wait = abilities.use(hero, "Shockwave")
+		assert(not again and wait:find("ready in"), "no cooldown")
+	end)
+
+	step("Lightning strikes the nearest enemy, but never one on the plaza", function()
+		place(foeRoot, arenaService.spawnCFrame().Position)
+		local ok, msg = abilities.use(hero, "Lightning")
+		assert(not ok and msg:find("Nobody"), `struck someone on the plaza: {msg}`)
+		assert(abilities.cooldownLeft(hero, "Lightning") == 0, "a miss used up the cooldown")
+		face(foeRoot, heroStart + V3.new(0, 0, 20), V3.new(0, 0, 1))
+		local before = foeHum.Health
+		ok, msg = abilities.use(hero, "Lightning")
+		assert(ok, msg)
+		assert(foeHum.Health == before - A.LIGHTNING_DAMAGE, `foe health {foeHum.Health}`)
+	end)
+
+	step("Freeze stops nearby enemies, then lets them go", function()
+		face(foeRoot, heroStart + V3.new(0, 0, 5), V3.new(0, 0, 1))
+		local ok, msg = abilities.use(hero, "Freeze")
+		assert(ok, msg)
+		assert(foeHum.WalkSpeed == 0 and foeChar:FindFirstChild("Frozen"), "the foe is not frozen")
+		taskLib.wait(A.FREEZE_SECONDS + 0.2)
+		assert(foeHum.WalkSpeed == 16 and not foeChar:FindFirstChild("Frozen"), "the foe stayed frozen")
+	end)
+
+	step("Divine Shield heals to full and lasts through your own swings", function()
+		heroHum.Health = 30
+		local ok, msg = abilities.use(hero, "Shield")
+		assert(ok, msg)
+		assert(heroHum.Health == heroHum.MaxHealth, "not healed")
+		assert(heroChar:FindFirstChild("DivineShield"), "no shield")
+		remotes:FindFirstChild("RequestSwing").OnServerEvent:Fire(hero, "Slash")
+		assert(heroChar:FindFirstChild("DivineShield"), "swinging took the shield away")
+	end)
+
+	step("Blink jumps you forward; Meteor lands ahead and hurts", function()
+		local before = heroRoot.CFrame.Position
+		local ok, msg = abilities.use(hero, "Blink")
+		assert(ok, msg)
+		local after = heroRoot.CFrame.Position
+		assert((after - before).Magnitude > A.BLINK_DISTANCE - 1, `moved {(after - before).Magnitude}`)
+		assert(after.Z > before.Z, "blinked the wrong way")
+
+		face(foeRoot, after + V3.new(0, 0, A.METEOR_DISTANCE), V3.new(0, 0, 1))
+		local health = foeHum.Health
+		ok, msg = abilities.use(hero, "Meteor")
+		assert(ok, msg)
+		assert(foeHum.Health == health, "the meteor hit before it landed")
+		taskLib.wait(A.METEOR_FALL + 0.2)
+		assert(foeHum.Health == health - A.METEOR_DAMAGE, `foe health {foeHum.Health}`)
+	end)
+
+	step("a kill from an ability is the owner's: they take the time", function()
+		face(foeRoot, heroRoot.CFrame.Position + V3.new(0, 0, 10), V3.new(0, 0, 1))
+		time.setTotal(foe, 400)
+		local before = time.totalFor(hero)
+		foeHum.Health = 20
+		taskLib.wait(A.LIST[3].cooldown + 0.1) -- Lightning's cooldown
+		local ok, msg = abilities.use(hero, "Lightning")
+		assert(ok, msg)
+		assert(foeHum.Health <= 0, "the strike did not kill")
+		foeHum.Died:Fire()
+		assert(time.totalFor(hero) == before + 400, `the owner got {time.totalFor(hero) - before}`)
+		foeHum.Health = 100
+	end)
+
+	-- Ring Spawn --------------------------------------------------------------
+	local realOwner = canonical(players:FindFirstChild("Nickibadbae23"))
+	local function noticed(pattern)
+		for i = #firedToAll, 1, -1 do
+			local call = firedToAll[i]
+			if call.remote == "Notice" and tostring(call.args[1]):find(pattern) then return true end
+		end
+		return false
+	end
+
+	step("Ring Spawn: the 100X black hole, and everyone is told who spawned it", function()
+		local reply = systems.AdminService.panelAction(realOwner, "spawnring", "", "BlackHole", "")
+		assert(reply and reply:find("Spawned a 100X BLACK HOLE"), `reply: {reply}`)
+		assert(noticed("Nickibadbae23 spawned a 100X BLACK HOLE"), "the server was not told")
+		local hole = arena:FindFirstChild("BlackHoleTimeZone")
+		assert(hole and hole:FindFirstChild("Singularity"), "no black hole")
+		local spins = 0
+		for _, d in hole:GetChildren() do if d.Name == "Spinner" then spins += 1 end end
+		assert(spins >= 4, `the black hole has {spins} spinning rings`)
+		local zone
+		for _, z in systems.ZoneService.list() do if z.id == "BlackHole" then zone = z end end
+		assert(systems.ZoneService.multiplierAt(zone.center) == 100, "the black hole is not 100x")
+	end)
+
+	step("Ring Spawn: the 1500X rainbow, shimmering, with a beam", function()
+		local reply = systems.AdminService.panelAction(realOwner, "spawnring", "", "Rainbow", "")
+		assert(reply and reply:find("Spawned a 1500X RAINBOW"), `reply: {reply}`)
+		assert(noticed("spawned a 1500X RAINBOW"), "the server was not told")
+		local rainbow = arena:FindFirstChild("RainbowTimeZone")
+		assert(rainbow and rainbow:FindFirstChild("Beam"), "no rainbow beam")
+		local shimmering, colours = 0, {}
+		for _, d in rainbow:GetDescendants() do
+			if d:IsA("BasePart") and typeof(d:GetAttribute("RainbowHue")) == "number" then
+				shimmering += 1
+				colours[math.floor(d.Color.R * 4) .. math.floor(d.Color.G * 4) .. math.floor(d.Color.B * 4)] = true
+			end
+			assert(not d:IsA("PointLight"), "the rainbow lights up the area")
+		end
+		local distinct = 0
+		for _ in colours do distinct += 1 end
+		assert(shimmering >= 30 and distinct >= 5, `{shimmering} rainbow parts in {distinct} colours`)
+		local zone
+		for _, z in systems.ZoneService.list() do if z.id == "Rainbow" then zone = z end end
+		assert(systems.ZoneService.multiplierAt(zone.center) == 1500, "the rainbow is not 1500x")
+		print(`  info  rainbow zone: {shimmering} shimmering parts`)
+	end)
+
+	step("Ring Spawn: every ring is there; strangers and made-up kinds get nothing", function()
+		for _, kind in Config.ZONES.KINDS do
+			assert(kind.id:match("^%w+$"), `{kind.id} would not pass the panel's check`)
+		end
+		local count = #systems.ZoneService.list()
+		local reply = systems.AdminService.panelAction(realOwner, "spawnring", "", "Gold", "")
+		assert(reply and reply:find("Spawned"), `the owner could not add another gold zone: {reply}`)
+		assert(#systems.ZoneService.list() == count + 1, "no zone added")
+		local refused = systems.AdminService.panelAction(foe, "spawnring", "", "Rainbow", "")
+		assert(refused == nil or not systems.AdminService.succeeded(refused), "a stranger spawned a ring")
+		local bad = systems.AdminService.run(realOwner, "/spawn_ring Sparkly")
+		assert(bad and bad:find("Usage"), `made-up kind: {bad}`)
+		assert(systems.ZoneService.spawnZone("Rainbow") == nil, "a rainbow zone appeared on its own")
+		assert(#systems.ZoneService.list() == count + 1, "a refused ring was added anyway")
 	end)
 
 	-- Orbs ---------------------------------------------------------------------

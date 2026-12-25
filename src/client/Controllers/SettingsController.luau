@@ -30,7 +30,9 @@ local INK = {
 	off = Color3.fromRGB(70, 74, 92),
 }
 
-local WIDTH, HEIGHT = 480, 452
+local WIDTH, HEIGHT = 480, 496
+-- Where the pages start, under the title and the page tabs.
+local PAGE_TOP = 104
 
 export type Key = "fov" | "effects" | "hitboxes" | "autoClick" | "cps"
 
@@ -48,6 +50,14 @@ local listeners: { (string, any) -> () } = {}
 
 local panel: Frame
 local tab: TextButton
+-- Where cards go while building: the GENERAL page.
+local cardParent: Frame
+local pageBar: Frame
+
+type Page = { frame: Frame, button: TextButton, shown: () -> boolean }
+local pages: { [string]: Page } = {}
+local pageOrder: { string } = {}
+local currentPage = "General"
 local fit: UIScale
 local isOpen = false
 -- Redraws each control from `values`.
@@ -172,7 +182,7 @@ local function card(
 	frame.Size = UDim2.fromOffset(WIDTH - 40, height)
 	frame.BackgroundColor3 = INK.card
 	frame.BorderSizePixel = 0
-	frame.Parent = panel
+	frame.Parent = cardParent
 	corner(frame, 10)
 	text(
 		"Title",
@@ -243,6 +253,81 @@ local function stepper(parent: Frame, key: Key, step: number, suffix: string, y:
 end
 
 --------------------------------------------------------------------------------
+-- Pages
+--------------------------------------------------------------------------------
+
+local function refreshPages()
+	local index = 0
+	for _, name in pageOrder do
+		local page = pages[name]
+		local visible = page.shown()
+		page.button.Visible = visible
+		if visible then
+			page.button.Position = UDim2.fromOffset(20 + index * 132, 0)
+			index += 1
+		end
+	end
+	local current = pages[currentPage]
+	if not current or not current.shown() then
+		currentPage = "General"
+	end
+	for name, page in pages do
+		local on = name == currentPage
+		page.frame.Visible = on
+		page.button.BackgroundColor3 = if on then INK.accent else INK.card
+		page.button.TextColor3 = if on then Color3.fromRGB(14, 18, 30) else INK.dim
+	end
+end
+
+function SettingsController.selectPage(name: string)
+	currentPage = name
+	refreshPages()
+end
+
+function SettingsController.currentPage(): string
+	return currentPage
+end
+
+-- Adds a page under its own tab at the top of the panel, shown while
+-- `shown` says so. Returns the frame to fill; it is WIDTH wide.
+function SettingsController.addPage(name: string, label: string, shown: (() -> boolean)?): Frame
+	local frame = Instance.new("Frame")
+	frame.Name = `Page_{name}`
+	frame.BackgroundTransparency = 1
+	frame.Position = UDim2.fromOffset(0, PAGE_TOP)
+	frame.Size = UDim2.fromOffset(WIDTH, HEIGHT - PAGE_TOP - 12)
+	frame.Visible = false
+	frame.Parent = panel
+
+	local b = button(
+		`PageTab_{name}`,
+		pageBar,
+		UDim2.fromOffset(0, 0),
+		UDim2.fromOffset(124, 32),
+		INK.card,
+		label
+	)
+	b.Activated:Connect(function()
+		SettingsController.selectPage(name)
+	end)
+
+	pages[name] = {
+		frame = frame,
+		button = b,
+		shown = shown or function(): boolean
+			return true
+		end,
+	}
+	table.insert(pageOrder, name)
+	refreshPages()
+	return frame
+end
+
+function SettingsController.refreshPages()
+	refreshPages()
+end
+
+--------------------------------------------------------------------------------
 -- Build
 --------------------------------------------------------------------------------
 
@@ -296,10 +381,19 @@ local function build()
 		SettingsController.setOpen(false)
 	end)
 
+	pageBar = Instance.new("Frame")
+	pageBar.Name = "PageBar"
+	pageBar.BackgroundTransparency = 1
+	pageBar.Position = UDim2.fromOffset(0, 58)
+	pageBar.Size = UDim2.fromOffset(WIDTH, 32)
+	pageBar.Parent = panel
+
+	cardParent = SettingsController.addPage("General", "GENERAL")
+
 	-- Field of view: a bar you can click, and − / + for fine steps.
 	local fov = card(
 		"Fov",
-		60,
+		0,
 		104,
 		"Field of view",
 		`How wide you see. {SETTINGS.FOV_MIN} to {SETTINGS.FOV_MAX}; Roblox's normal is 70.`
@@ -338,15 +432,15 @@ local function build()
 	end)
 
 	local effects =
-		card("Effects", 176, 70, "Visual effects", "Snow, trails, sparkles. Swings always show.")
+		card("Effects", 116, 70, "Visual effects", "Snow, trails, sparkles. Swings always show.")
 	switch(effects, "effects")
 	local hitboxes =
-		card("Hitboxes", 258, 70, "Show enemy hitboxes", "Outlines other players' hitboxes.")
+		card("Hitboxes", 198, 70, "Show enemy hitboxes", "Outlines other players' hitboxes.")
 	switch(hitboxes, "hitboxes")
 
 	local auto, autoNote = card(
 		"AutoClick",
-		340,
+		280,
 		96,
 		"Auto clicker",
 		`Swings for you while your sword is out. Max {SETTINGS.AUTO_CLICK_MAX_CPS} CPS; sword cooldowns still apply.`
@@ -391,6 +485,7 @@ function SettingsController.setOpen(open: boolean)
 	HudController.notePanel("Settings", open)
 	if open then
 		HudController.closeOtherPanels("Settings")
+		refreshPages()
 		fitToScreen()
 		panel.Visible = true
 		panel.Position = UDim2.fromScale(0.5, 0.54)

@@ -55,6 +55,11 @@ Solo works: there are no rounds and no minimum player count.
     20 seconds.
   - **Black — 10x.** 2% a roll, anywhere on the open snow, one at a time,
     15 seconds. Pitch black.
+  - **Black Hole — 100x** and **Rainbow — 1500x** never appear by themselves:
+    only the owner can spawn them, from the owner panel's Ring Spawn tab. The
+    black hole is a black floor with rings swirling both ways round a dark
+    sphere; the rainbow zone shimmers through the colours under a beam of
+    light. 30 and 20 seconds.
 - Click to **slash**, double-click for a **heavy strike** — more damage, longer
   cooldown, and it hits where you stand. Both swing straight, like the classic
   Roblox sword: the blade tips out in front of you and back, and the heavy
@@ -91,7 +96,24 @@ little further, without a longer blade.
 | Void | 1.5k | standard | Black, broad and long, pale cracks across the blade, plain cross guard |
 | Galaxy | 3k | +1 stud | Deep indigo with tiny stars on both faces, a violet glowing ridge, a silver crescent guard with a cyan gem |
 | Time | 5.5k | +1.5 studs | Polished brass with clock ticks down the blade, a clock face for a guard, gears on the quillons |
-| Owner | owner only | standard | Pearl blade with glowing gold edges, golden wings, a ruby at the heart, and the OWNER tag floating over the tip, drawn on top of everything so everyone can see it |
+| Owner | owner only | standard | Pearl blade with glowing gold edges, golden wings, a ruby at the heart, and the OWNER tag floating over the tip, drawn on top of everything so everyone can see it. Has abilities (below) |
+
+### Owner Sword abilities
+
+Only the owner, holding the Owner Sword, can use them: from the **ABILITIES**
+page of the SETTINGS tab, or with their keys. The server checks the owner,
+the sword and the cooldown every time. Nobody on the spawn plaza or under
+spawn protection is ever touched, and a kill from an ability is the owner's
+kill.
+
+| Key | Ability | Cooldown | What it does |
+| --- | --- | --- | --- |
+| Z | Shockwave | 6s | A golden ring blasts everyone within 22 studs away, for 10 damage |
+| X | Blink | 3s | Flash 25 studs forward, stopping short of walls |
+| C | Lightning | 8s | Strike the nearest enemy within 60 studs for 35 |
+| V | Freeze | 12s | Everyone within 24 studs is frozen in ice for 3 seconds |
+| B | Divine Shield | 20s | Heal to full and be untouchable for 5 seconds |
+| N | Meteor | 10s | A meteor lands 30 studs ahead after 1.2s: 45 damage within 12 studs |
 
 The shop shows a 3D picture of each real sword, built from the same models.
 
@@ -126,7 +148,7 @@ returns a table with `init` and/or `start`.
 | `client/Controllers/BankController` | The BANK tab and its panel: both balances, an amount box, deposit and withdraw buttons |
 | `client/Controllers/SettingsController` | The SETTINGS tab: field of view, visual effects, hitbox outlines, the auto clicker |
 | `client/Controllers/WorldController` | Spins the zone rings, bobs the orbs, switches visual effects, draws hitbox outlines |
-| `client/Controllers/OwnerPanelController` | The OWNER tab and its five-tab panel, shown only to the owner |
+| `client/Controllers/OwnerPanelController` | The OWNER tab and its six-tab panel, shown only to the owner |
 
 Only `TimeService` can create, move or destroy time. `SwordService` asks it to
 spend and treats a `false` return as "the purchase did not happen";
@@ -184,9 +206,10 @@ Anyone else who types one is told no.
 | `/ban <player> [reason]` | Bans them for good |
 | `/timeout <player> <length> [reason]` | Bans them for a while: `30s`, `10m`, `2h`, `1d` |
 | `/unban <username>` | Lifts a ban or timeout |
+| `/spawn_ring <kind>` | Spawns a time zone somewhere on the snow: Gold, Red, Purple, Black, BlackHole or Rainbow. Everyone is told you spawned it |
 
 The owner also gets an **OWNER** tab at the top of the right edge. It opens a panel
-with five tabs along the top, in order:
+with six tabs along the top, in order:
 
 | Tab | Does |
 | --- | --- |
@@ -195,6 +218,7 @@ with five tabs along the top, in order:
 | **Ban** | Pick a player, add a reason, press BAN twice. Unban by username sits underneath |
 | **Timeout** | Pick a player, pick a length (1m to 1d) or type one, add a reason |
 | **Kick** | Pick a player, add a reason |
+| **Ring Spawn** | A button for every ring, 2X up to the 100X black hole and the 1500X rainbow. Press one and it appears somewhere on the snow, and the whole server is told you spawned it |
 
 Each page says in a line what it does, and its button spells out exactly what
 will happen. The player picker shows each player's headshot, name, username
@@ -358,7 +382,7 @@ lune run tools/smoke.luau smoke.rbxl boot
   checks exactly one swing reaches the server; that a quick second click is a
   heavy strike; that the click moves the sword; and that every swing stays in
   one straight plane and points the blade straight out. Then it opens the
-  owner panel and works through it: the five tabs are there and in order,
+  owner panel and works through it: the six tabs are there and in order,
   each shows only its page, every page's button says the right thing and
   sends the right action, BAN needs a player and two presses and refuses an
   owner, and the status bar shows the server's reply. Then the bank panel:
