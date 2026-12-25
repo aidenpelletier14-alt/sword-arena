@@ -275,6 +275,9 @@ local function cone(
 	end
 end
 
+-- The parkour's giant tree is built from the same flicker-free cones.
+ArenaService.cone = cone
+
 -- A mound of real terrain snow: a ball of Snow sunk into the floor so only a
 -- smooth, low cap shows. Terrain blends into itself, so overlapping mounds
 -- run together like drifted snow, which parts never do.

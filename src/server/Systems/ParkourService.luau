@@ -1,18 +1,23 @@
 --!strict
 -- The parkour world: a doorway in the ice wall at the far end of the dome,
--- straight across from the sword stall, opens onto a course floating in the
--- open sky. Fall and you die -- there is nothing underneath -- so carried
--- time is lost, as with any death.
+-- straight across from the sword stall, opens onto the sky. Out there a giant
+-- Christmas tree rises out of the clouds, and the course winds up round it --
+-- one lap, piece by piece -- to a round platform perched on the tree's tip,
+-- under a great gold star, with a 20x time zone that never ends.
 --
--- Not all the same blocks: wrapped presents, narrow candy-cane beams, round
--- peppermint discs, clear ice, and dark stone slabs with strips of
--- glowing lava across them that kill on touch, so you have to jump them. It
--- climbs to a medium platform about forty-eight studs up, with a 20x time
--- zone that never ends.
+-- Every piece has to be taken in turn: the layout is checked (here and in the
+-- smoke test) so that from any piece only the next one is in reach, with
+-- three studs to spare, and the next lap is always far overhead. Every jump
+-- is still inside what a default Roblox character can do (7.2 studs of jump
+-- at 16 studs a second).
 --
--- Every jump is inside what a default Roblox character can do (7.2 studs of
--- jump at 16 studs a second); the smoke test checks each one, and that no
--- lava sits on a landing spot.
+-- Fall and you die: there is nothing under the course but cloud. The tree and
+-- the clouds are only scenery, so nobody climbs the tree or lands on a cloud.
+--
+-- Kill blocks are bright, pulsing lava, marked with a skull, and they guard
+-- the way on: a bar of lava across the near end of each gingerbread bridge,
+-- wider than the bridge, so the only way on is over it; and a pool of lava
+-- across the near half of each stone pad, so you land past it.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -26,134 +31,354 @@ local ZoneService = require(script.Parent:WaitForChild("ZoneService"))
 
 local PARKOUR = Config.PARKOUR
 
-export type StepKind = "Landing" | "Present" | "Beam" | "Disc" | "Ice" | "Slab" | "Top"
+export type StepKind = "Landing" | "Present" | "Disc" | "Pad" | "Ice" | "Bridge" | "Beam" | "Top"
 
--- One step of the climb, relative to the doorway: across from its middle (x),
--- height of the top above the floor, and how far out from the wall (z); then
--- how big it is across (x) and along (z). A disc's width is its diameter.
+-- One piece of the course, relative to the doorway: across from its middle
+-- (x), height of its top above the floor, and how far out from the wall (z);
+-- how wide it is (width) and how long along the way (depth); which way the
+-- way runs over it (yaw, about the vertical); and how much of its near end is
+-- lava (guard). A disc or the top is round, `width` across.
 export type Step = {
 	x: number,
 	height: number,
 	z: number,
 	width: number,
 	depth: number,
+	yaw: number,
+	guard: number,
 	kind: StepKind,
 }
 
--- A strip of lava, the same way round. Its top sits a little above the slab
--- around it, so walking onto it is touching it.
-export type Lava = { x: number, height: number, z: number, width: number, depth: number }
+-- A piece of lava, in the world: where its footprint sits, the top of the
+-- piece it lies on (height), how far it stands proud of that (rise), and
+-- which step it guards (host).
+export type Lava = {
+	x: number,
+	height: number,
+	z: number,
+	width: number,
+	depth: number,
+	yaw: number,
+	rise: number,
+	host: number,
+}
 
+-- Laid out along a path straight out from the doorway that then circles the
+-- tree once, rising all the way (tools/smoke.luau checks every jump).
 local LAYOUT: { Step } = {
-	{ x = 0, height = 0, z = 2.5, width = 10, depth = 5, kind = "Landing" },
-	{ x = 0, height = 1.6, z = 9.5, width = 4, depth = 4, kind = "Present" },
-	{ x = 6, height = 4.4, z = 15, width = 3, depth = 3, kind = "Disc" },
-	-- Stone with lava across it: jump the lava.
-	{ x = 6, height = 7.2, z = 22.25, width = 4, depth = 3.5, kind = "Slab" },
-	{ x = 6, height = 7.2, z = 28.75, width = 4, depth = 3.5, kind = "Slab" },
-	{ x = 0, height = 10, z = 34, width = 2.6, depth = 2.6, kind = "Ice" },
-	{ x = -10.3, height = 10.4, z = 34, width = 8, depth = 1, kind = "Beam" },
-	{ x = -16, height = 13.2, z = 39.5, width = 2.4, depth = 2.4, kind = "Present" },
-	{ x = -11, height = 16, z = 45, width = 2.4, depth = 2.4, kind = "Disc" },
-	{ x = -4, height = 18.8, z = 48, width = 2.4, depth = 2.4, kind = "Ice" },
-	{ x = 3, height = 21.6, z = 46, width = 2.2, depth = 2.2, kind = "Present" },
-	-- More stone and lava, running sideways.
-	{ x = 8.75, height = 24.4, z = 50, width = 3.5, depth = 4, kind = "Slab" },
-	{ x = 15.75, height = 24.4, z = 50, width = 3.5, depth = 4, kind = "Slab" },
-	{ x = 16, height = 24.8, z = 59, width = 1, depth = 8, kind = "Beam" },
-	{ x = 11, height = 27.6, z = 66, width = 2.2, depth = 2.2, kind = "Disc" },
-	{ x = 4, height = 30.4, z = 63, width = 2.2, depth = 2.2, kind = "Present" },
-	{ x = -3, height = 33.2, z = 60, width = 2.2, depth = 2.2, kind = "Ice" },
-	{ x = -12.1, height = 33.6, z = 60, width = 8, depth = 1, kind = "Beam" },
-	{ x = -19, height = 36.4, z = 65, width = 2.2, depth = 2.2, kind = "Disc" },
-	{ x = -14, height = 39.2, z = 71, width = 2.2, depth = 2.2, kind = "Present" },
-	-- The long one: three stretches of stone with lava between each.
-	{ x = -8.5, height = 42, z = 76, width = 3, depth = 4, kind = "Slab" },
-	{ x = -2.5, height = 42, z = 76, width = 3, depth = 4, kind = "Slab" },
-	{ x = 3.5, height = 42, z = 76, width = 3, depth = 4, kind = "Slab" },
-	{ x = 10, height = 44.8, z = 80.2, width = 2.4, depth = 2.4, kind = "Ice" },
-	-- The top: a medium platform, with nothing underneath it.
-	{ x = 2, height = 47.6, z = 94, width = 16, depth = 16, kind = "Top" },
+	{ x = 0, height = 0, z = 2.5, width = 10, depth = 5, yaw = 0, guard = 0, kind = "Landing" },
+	{ x = 0, height = 1.6, z = 10, width = 4, depth = 4, yaw = 0, guard = 0, kind = "Present" },
+	{ x = 0, height = 4.4, z = 17.9, width = 3, depth = 3, yaw = 0, guard = 0, kind = "Disc" },
+	{
+		x = 0,
+		height = 7.2,
+		z = 24.05,
+		width = 3.2,
+		depth = 5.5,
+		yaw = 0,
+		guard = 2.5,
+		kind = "Pad",
+	},
+	{
+		x = 0,
+		height = 10,
+		z = 32.7,
+		width = 2.6,
+		depth = 2.6,
+		yaw = 0,
+		guard = 0,
+		kind = "Present",
+	},
+	{ x = 0, height = 12.8, z = 39.9, width = 2.6, depth = 2.6, yaw = 0, guard = 0, kind = "Ice" },
+	{
+		x = -2.322,
+		height = 15.6,
+		z = 49.838,
+		width = 3,
+		depth = 12,
+		yaw = -0.464,
+		guard = 1.2,
+		kind = "Bridge",
+	},
+	{
+		x = -10.113,
+		height = 18.4,
+		z = 58.512,
+		width = 2.4,
+		depth = 2.4,
+		yaw = -1,
+		guard = 0,
+		kind = "Disc",
+	},
+	{
+		x = -16.501,
+		height = 21.2,
+		z = 61.302,
+		width = 2.4,
+		depth = 2.4,
+		yaw = -1.318,
+		guard = 0,
+		kind = "Present",
+	},
+	{
+		x = -26.216,
+		height = 21.6,
+		z = 61.592,
+		width = 1.2,
+		depth = 8,
+		yaw = -1.764,
+		guard = 0,
+		kind = "Beam",
+	},
+	{
+		x = -35.268,
+		height = 24.4,
+		z = 57.549,
+		width = 2.4,
+		depth = 2.4,
+		yaw = -2.218,
+		guard = 0,
+		kind = "Ice",
+	},
+	{
+		x = -39.535,
+		height = 27.2,
+		z = 53.286,
+		width = 3,
+		depth = 5.5,
+		yaw = -2.493,
+		guard = 2.5,
+		kind = "Pad",
+	},
+	{
+		x = -43.287,
+		height = 30,
+		z = 45.554,
+		width = 2.2,
+		depth = 2.2,
+		yaw = -2.886,
+		guard = 0,
+		kind = "Disc",
+	},
+	{
+		x = -43.956,
+		height = 32.8,
+		z = 38.616,
+		width = 2.2,
+		depth = 2.2,
+		yaw = 3.079,
+		guard = 0,
+		kind = "Present",
+	},
+	{
+		x = -40.969,
+		height = 35.6,
+		z = 28.857,
+		width = 3,
+		depth = 12,
+		yaw = 2.61,
+		guard = 1.2,
+		kind = "Bridge",
+	},
+	{
+		x = -32.523,
+		height = 38.4,
+		z = 20.68,
+		width = 2.2,
+		depth = 2.2,
+		yaw = 2.07,
+		guard = 0,
+		kind = "Ice",
+	},
+	{
+		x = -23.072,
+		height = 38.8,
+		z = 18.026,
+		width = 1.2,
+		depth = 8,
+		yaw = 1.62,
+		guard = 0,
+		kind = "Beam",
+	},
+	{
+		x = -13.408,
+		height = 41.6,
+		z = 19.747,
+		width = 2.2,
+		depth = 2.2,
+		yaw = 1.17,
+		guard = 0,
+		kind = "Disc",
+	},
+	{
+		x = -8.309,
+		height = 44.4,
+		z = 22.779,
+		width = 3,
+		depth = 5.5,
+		yaw = 0.899,
+		guard = 2.5,
+		kind = "Pad",
+	},
+	{
+		x = -2.756,
+		height = 47.2,
+		z = 29.339,
+		width = 2.2,
+		depth = 2.2,
+		yaw = 0.506,
+		guard = 0,
+		kind = "Present",
+	},
+	{
+		x = -0.016,
+		height = 50,
+		z = 39.17,
+		width = 3,
+		depth = 12,
+		yaw = 0.038,
+		guard = 1.2,
+		kind = "Bridge",
+	},
+	{
+		x = -2.775,
+		height = 52.8,
+		z = 50.696,
+		width = 2.4,
+		depth = 2.4,
+		yaw = -0.508,
+		guard = 0,
+		kind = "Ice",
+	},
+	{
+		x = -11.982,
+		height = 55.6,
+		z = 50.064,
+		width = 2.4,
+		depth = 2.4,
+		yaw = -2.359,
+		guard = 0,
+		kind = "Present",
+	},
+	{ x = -22, height = 58.4, z = 40, width = 17, depth = 17, yaw = 0, guard = 0, kind = "Top" },
 }
 
-local LAVA: { Lava } = {
-	{ x = 6, height = 7.2, z = 25.5, width = 4, depth = 3 },
-	{ x = 12.25, height = 24.4, z = 50, width = 3.5, depth = 4 },
-	{ x = -5.5, height = 42, z = 76, width = 3, depth = 4 },
-	{ x = 0.5, height = 42, z = 76, width = 3, depth = 4 },
-}
+-- The giant tree stands under the top, in the middle of the lap.
+local TREE = { x = -22, z = 40, bottom = -14, tiers = 8 }
+
+-- How far a lava bar stands above its bridge, and how far it reaches past
+-- each side of it.
+local BAR_RISE = 1.2
+local BAR_OVERHANG = 1.5
+-- A pool of lava stands just proud of its pad.
+local POOL_RISE = 0.2
 
 local WRAPPING = {
-	Color3.fromRGB(186, 36, 44),
-	Color3.fromRGB(46, 132, 76),
-	Color3.fromRGB(60, 100, 190),
-	Color3.fromRGB(226, 180, 70),
-	Color3.fromRGB(236, 238, 244),
+	Color3.fromRGB(196, 32, 44),
+	Color3.fromRGB(32, 128, 72),
+	Color3.fromRGB(44, 92, 196),
+	Color3.fromRGB(150, 60, 170),
+	Color3.fromRGB(232, 184, 64),
 }
 local RIBBON = {
-	Color3.fromRGB(236, 238, 244),
-	Color3.fromRGB(226, 180, 70),
-	Color3.fromRGB(236, 238, 244),
-	Color3.fromRGB(186, 36, 44),
-	Color3.fromRGB(186, 36, 44),
+	Color3.fromRGB(250, 214, 96),
+	Color3.fromRGB(196, 32, 44),
+	Color3.fromRGB(244, 244, 250),
+	Color3.fromRGB(250, 214, 96),
+	Color3.fromRGB(196, 32, 44),
 }
-local CANDY_RED = Color3.fromRGB(196, 36, 44)
-local CANDY_WHITE = Color3.fromRGB(242, 242, 246)
-local ICE = Color3.fromRGB(176, 214, 240)
-local CLEAR_ICE = Color3.fromRGB(160, 214, 248)
-local STONE = Color3.fromRGB(58, 60, 70)
-local LAVA_ORANGE = Color3.fromRGB(255, 96, 36)
-local SNOW = Color3.fromRGB(240, 244, 250)
-local GOLD = Color3.fromRGB(255, 200, 70)
-local WOOD = Color3.fromRGB(92, 62, 40)
+local CANDY_RED = Color3.fromRGB(206, 30, 40)
+local CANDY_WHITE = Color3.fromRGB(246, 246, 250)
+local ICE = Color3.fromRGB(150, 206, 246)
+local SNOW = Color3.fromRGB(242, 246, 252)
+local STONE = Color3.fromRGB(46, 46, 56)
+local GINGER = Color3.fromRGB(168, 96, 48)
+local ICING = Color3.fromRGB(252, 250, 246)
+local GOLD = Color3.fromRGB(255, 196, 64)
+local WOOD = Color3.fromRGB(110, 72, 44)
+local PINE = Color3.fromRGB(30, 92, 56)
+local PINE_LIGHT = Color3.fromRGB(44, 116, 70)
+local BARK = Color3.fromRGB(84, 56, 38)
+local LAVA_BRIGHT = Color3.fromRGB(255, 58, 12)
+local HAZARD_YELLOW = Color3.fromRGB(250, 204, 30)
+local HAZARD_BLACK = Color3.fromRGB(24, 24, 28)
+local BULBS = {
+	Color3.fromRGB(255, 70, 70),
+	Color3.fromRGB(255, 210, 80),
+	Color3.fromRGB(90, 220, 120),
+	Color3.fromRGB(90, 170, 255),
+	Color3.fromRGB(255, 130, 220),
+}
 
 local ParkourService = {}
 
 local top: Vector3? = nil
 local lavaParts: { BasePart } = {}
 
-local function place(entry: { x: number, height: number, z: number }): Vector3
+--------------------------------------------------------------------------------
+-- Where things are
+--------------------------------------------------------------------------------
+
+-- The top middle of a step, in the world.
+local function placeOf(entry: { x: number, height: number, z: number }): Vector3
 	local door = ArenaService.doorway()
 	return Vector3.new(door.X + entry.x, door.Y + entry.height, door.Z + entry.z)
 end
 
+-- A frame on the top middle of a step, with +Z running the way on.
+local function frameOf(step: Step): CFrame
+	return CFrame.new(placeOf(step)) * CFrame.Angles(0, step.yaw, 0)
+end
+
 -- The steps, placed in the world: x and z here are world positions.
 function ParkourService.steps(): { Step }
-	local door = ArenaService.doorway()
 	local placed: { Step } = {}
 	for _, step in LAYOUT do
+		local at = placeOf(step)
 		table.insert(placed, {
-			x = door.X + step.x,
+			x = at.X,
 			height = step.height,
-			z = door.Z + step.z,
+			z = at.Z,
 			width = step.width,
 			depth = step.depth,
+			yaw = step.yaw,
+			guard = step.guard,
 			kind = step.kind,
 		})
 	end
 	return placed
 end
 
--- The lava strips, placed in the world the same way.
+-- The lava, worked out from the steps it guards, placed in the world.
 function ParkourService.lava(): { Lava }
-	local door = ArenaService.doorway()
-	local placed: { Lava } = {}
-	for _, strip in LAVA do
-		table.insert(placed, {
-			x = door.X + strip.x,
-			height = strip.height,
-			z = door.Z + strip.z,
-			width = strip.width,
-			depth = strip.depth,
-		})
+	local strips: { Lava } = {}
+	for index, step in LAYOUT do
+		if step.guard > 0 then
+			local bar = step.kind == "Bridge"
+			local center = (frameOf(step) * CFrame.new(0, 0, -step.depth / 2 + step.guard / 2)).Position
+			table.insert(strips, {
+				x = center.X,
+				height = step.height,
+				z = center.Z,
+				width = step.width + if bar then BAR_OVERHANG * 2 else 0.4,
+				depth = step.guard,
+				yaw = step.yaw,
+				rise = if bar then BAR_RISE else POOL_RISE,
+				host = index,
+			})
+		end
 	end
-	return placed
+	return strips
 end
 
 -- Where the zone on the top platform sits.
 function ParkourService.zoneCenter(): Vector3?
 	return top
 end
+
+--------------------------------------------------------------------------------
+-- Building blocks
+--------------------------------------------------------------------------------
 
 local function block(
 	name: string,
@@ -184,8 +409,134 @@ local function trim(p: Part): Part
 	return p
 end
 
--- Lying flat: a cylinder's round faces turned up and down.
+local function deco(
+	name: string,
+	size: Vector3,
+	cframe: CFrame,
+	color: Color3,
+	material: Enum.Material,
+	parent: Instance
+): Part
+	return trim(block(name, size, cframe, color, material, parent))
+end
+
+local function ball(
+	name: string,
+	diameter: number,
+	at: Vector3,
+	color: Color3,
+	material: Enum.Material,
+	parent: Instance
+): Part
+	local p = deco(
+		name,
+		Vector3.new(diameter, diameter, diameter),
+		CFrame.new(at),
+		color,
+		material,
+		parent
+	)
+	p.Shape = Enum.PartType.Ball
+	return p
+end
+
+-- A part you stand on, numbered with the step it belongs to.
+local function solid(
+	index: number,
+	size: Vector3,
+	cframe: CFrame,
+	color: Color3,
+	material: Enum.Material,
+	parent: Instance
+): Part
+	local p = block("ParkourStep", size, cframe, color, material, parent)
+	p:SetAttribute("Step", index)
+	return p
+end
+
+-- A cylinder's round faces turned up and down.
 local FLAT = CFrame.Angles(0, 0, math.rad(90))
+-- A cylinder lying along +Z.
+local ALONG = CFrame.Angles(0, math.rad(90), 0)
+
+-- A round post in red and white, with stripes turned a little each time so
+-- they read as a spiral.
+local function candyPost(
+	name: string,
+	foot: Vector3,
+	height: number,
+	width: number,
+	parent: Instance
+)
+	local post = deco(
+		name,
+		Vector3.new(height, width, width),
+		CFrame.new(foot + Vector3.new(0, height / 2, 0)) * FLAT,
+		CANDY_WHITE,
+		Enum.Material.SmoothPlastic,
+		parent
+	)
+	post.Shape = Enum.PartType.Cylinder
+	local bands = math.max(2, math.floor(height / 1.1))
+	for band = 1, bands do
+		local stripe = deco(
+			"Stripe",
+			Vector3.new(0.34, width + 0.06, width + 0.06),
+			CFrame.new(foot + Vector3.new(0, (band - 0.5) * height / bands, 0))
+				* CFrame.Angles(0, band * 0.6, 0)
+				* CFrame.Angles(0, 0, math.rad(90 - 22)),
+			CANDY_RED,
+			Enum.Material.SmoothPlastic,
+			parent
+		)
+		stripe.Shape = Enum.PartType.Cylinder
+	end
+end
+
+-- A sign on a wooden board, read from its front (the -Z side of `cframe`).
+local function sign(
+	name: string,
+	size: Vector2,
+	cframe: CFrame,
+	text: string,
+	color: Color3,
+	parent: Instance
+)
+	local board = deco(
+		name,
+		Vector3.new(size.X, size.Y, 0.25),
+		cframe,
+		WOOD,
+		Enum.Material.WoodPlanks,
+		parent
+	)
+	local gui = Instance.new("SurfaceGui")
+	gui.Name = "Sign"
+	gui.Face = Enum.NormalId.Front
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	gui.PixelsPerStud = 40
+	gui.LightInfluence = 0.4
+	gui.Parent = board
+	local label = Instance.new("TextLabel")
+	label.Name = "Text"
+	label.BackgroundTransparency = 1
+	label.Size = UDim2.fromScale(0.94, 0.86)
+	label.Position = UDim2.fromScale(0.03, 0.07)
+	label.Font = Enum.Font.FredokaOne
+	label.TextScaled = true
+	label.TextColor3 = color
+	label.Text = text
+	label.Parent = gui
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Color3.fromRGB(30, 16, 8)
+	stroke.Thickness = 3
+	stroke.Parent = label
+end
+
+-- A small faceted spike, pointing down from `at`.
+local function icicle(at: Vector3, length: number, width: number, parent: Instance)
+	ArenaService.cone("Icicle", at, width, -length, 4, 0.4, ICE, Enum.Material.Ice, parent)
+end
 
 --------------------------------------------------------------------------------
 -- The doorway
@@ -195,328 +546,27 @@ local FLAT = CFrame.Angles(0, 0, math.rad(90))
 -- over it facing into the dome.
 local function buildDoorway(door: Vector3, parent: Instance)
 	local inside = door.Z - 2.2
-	local postHeight = PARKOUR.DOOR_HEIGHT + 0.8
 	for _, side in { -1, 1 } do
-		local x = door.X + side * (PARKOUR.DOOR_WIDTH / 2 + 0.9)
-		local post = block(
-			"DoorPost",
-			Vector3.new(postHeight, 1.2, 1.2),
-			CFrame.new(x, door.Y + postHeight / 2, inside) * FLAT,
-			CANDY_WHITE,
-			Enum.Material.SmoothPlastic,
-			parent
-		)
-		post.Shape = Enum.PartType.Cylinder
-		for band = 1, 5 do
-			local stripe = trim(
-				block(
-					"DoorStripe",
-					Vector3.new(0.5, 1.26, 1.26),
-					CFrame.new(x, door.Y + band * 2.1, inside) * FLAT,
-					CANDY_RED,
-					Enum.Material.SmoothPlastic,
-					parent
-				)
-			)
-			stripe.Shape = Enum.PartType.Cylinder
-		end
-	end
-
-	local signAt = Vector3.new(door.X, door.Y + PARKOUR.DOOR_HEIGHT + 2, door.Z - 1.3)
-	local board = block(
-		"DoorSign",
-		Vector3.new(PARKOUR.DOOR_WIDTH + 2, 3, 0.3),
-		CFrame.lookAt(signAt, signAt - Vector3.new(0, 0, 1)),
-		WOOD,
-		Enum.Material.WoodPlanks,
-		parent
-	)
-	board.CanCollide = false
-	local gui = Instance.new("SurfaceGui")
-	gui.Name = "Sign"
-	gui.Face = Enum.NormalId.Front
-	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
-	gui.PixelsPerStud = 40
-	gui.LightInfluence = 1
-	gui.Parent = board
-	local text = Instance.new("TextLabel")
-	text.Name = "Text"
-	text.BackgroundTransparency = 1
-	text.Size = UDim2.fromScale(1, 1)
-	text.Font = Enum.Font.FredokaOne
-	text.TextScaled = true
-	text.TextColor3 = Color3.fromRGB(255, 220, 120)
-	text.Text = `PARKOUR · {PARKOUR.MULTIPLIER}X TIME AT THE TOP`
-	text.Parent = gui
-end
-
---------------------------------------------------------------------------------
--- The steps
---------------------------------------------------------------------------------
-
-local function mark(p: Part, index: number): Part
-	p:SetAttribute("Step", index)
-	return p
-end
-
-local function buildPresent(index: number, step: Step, at: Vector3, parent: Instance)
-	local colour = ((index - 1) % #WRAPPING) + 1
-	mark(
-		block(
-			"ParkourStep",
-			Vector3.new(step.width, 1.2, step.depth),
-			CFrame.new(at - Vector3.new(0, 0.6, 0)),
-			WRAPPING[colour],
-			Enum.Material.SmoothPlastic,
-			parent
-		),
-		index
-	)
-	-- A ribbon both ways across the top, just proud of it.
-	for _, size in
-		{ Vector3.new(step.width + 0.04, 0.08, 0.32), Vector3.new(0.32, 0.09, step.depth + 0.04) }
-	do
-		trim(
-			block(
-				"Ribbon",
-				size,
-				CFrame.new(at + Vector3.new(0, size.Y / 2 + 0.01, 0)),
-				RIBBON[colour],
-				Enum.Material.SmoothPlastic,
-				parent
-			)
-		)
-	end
-end
-
--- A narrow plank of red and white, like a candy cane laid flat.
-local function buildBeam(index: number, step: Step, at: Vector3, parent: Instance)
-	local alongX = step.width > step.depth
-	local long = if alongX then step.width else step.depth
-	local thin = if alongX then step.depth else step.width
-	local pieces = math.max(2, math.floor(long + 0.5))
-	local length = long / pieces
-	for piece = 0, pieces - 1 do
-		local offset = -long / 2 + (piece + 0.5) * length
-		mark(
-			block(
-				"ParkourStep",
-				if alongX then Vector3.new(length, 0.6, thin) else Vector3.new(thin, 0.6, length),
-				CFrame.new(
-					at
-						+ (
-							if alongX
-								then Vector3.new(offset, -0.3, 0)
-								else Vector3.new(0, -0.3, offset)
-						)
-				),
-				if piece % 2 == 0 then CANDY_RED else CANDY_WHITE,
-				Enum.Material.SmoothPlastic,
-				parent
-			),
-			index
-		)
-	end
-end
-
--- A round peppermint: red, with a white middle.
-local function buildDisc(index: number, step: Step, at: Vector3, parent: Instance)
-	local disc = mark(
-		block(
-			"ParkourStep",
-			Vector3.new(1, step.width, step.width),
-			CFrame.new(at - Vector3.new(0, 0.5, 0)) * FLAT,
-			CANDY_RED,
-			Enum.Material.SmoothPlastic,
-			parent
-		),
-		index
-	)
-	disc.Shape = Enum.PartType.Cylinder
-	local middle = trim(
-		block(
-			"Peppermint",
-			Vector3.new(0.06, step.width * 0.55, step.width * 0.55),
-			CFrame.new(at + Vector3.new(0, 0.04, 0)) * FLAT,
-			CANDY_WHITE,
-			Enum.Material.SmoothPlastic,
-			parent
-		)
-	)
-	middle.Shape = Enum.PartType.Cylinder
-end
-
--- A block of clear blue ice.
-local function buildIce(index: number, step: Step, at: Vector3, parent: Instance)
-	local ice = mark(
-		block(
-			"ParkourStep",
-			Vector3.new(step.width, 1.4, step.depth),
-			CFrame.new(at - Vector3.new(0, 0.7, 0)),
-			CLEAR_ICE,
-			Enum.Material.Ice,
-			parent
-		),
-		index
-	)
-	ice.Transparency = 0.15
-end
-
--- Dark stone, where the lava runs.
-local function buildSlab(index: number, step: Step, at: Vector3, parent: Instance)
-	mark(
-		block(
-			"ParkourStep",
-			Vector3.new(step.width, 1.4, step.depth),
-			CFrame.new(at - Vector3.new(0, 0.7, 0)),
-			STONE,
-			Enum.Material.Basalt,
-			parent
-		),
-		index
-	)
-end
-
--- A wooden landing just outside the doorway, level with the floor, so the
--- first step out is not a fall.
-local function buildLanding(index: number, step: Step, at: Vector3, parent: Instance)
-	mark(
-		block(
-			"ParkourStep",
-			Vector3.new(step.width, 1, step.depth),
-			CFrame.new(at - Vector3.new(0, 0.5, 0)),
-			WOOD,
-			Enum.Material.WoodPlanks,
-			parent
-		),
-		index
-	)
-end
-
-local function buildTop(index: number, step: Step, at: Vector3, parent: Instance)
-	mark(
-		block(
-			"ParkourTop",
-			Vector3.new(step.width, 1.6, step.depth),
-			CFrame.new(at - Vector3.new(0, 1, 0)),
-			ICE,
-			Enum.Material.Ice,
-			parent
-		),
-		index
-	)
-	-- Snow on top, a little in from the edge.
-	block(
-		"ParkourSnow",
-		Vector3.new(step.width - 0.4, 0.2, step.depth - 0.4),
-		CFrame.new(at - Vector3.new(0, 0.1, 0)),
-		SNOW,
-		Enum.Material.Snow,
-		parent
-	)
-
-	-- The zone: a gold ring with cyan dashes circling inside it.
-	local floor = at + Vector3.new(0, 0.06, 0)
-	local radius = PARKOUR.ZONE_RADIUS
-	local segments = 32
-	for segmentIndex = 0, segments - 1 do
-		local a0 = segmentIndex / segments * math.pi * 2
-		local a1 = (segmentIndex + 1) / segments * math.pi * 2
-		local p0 = floor + Vector3.new(math.cos(a0) * radius, 0, math.sin(a0) * radius)
-		local p1 = floor + Vector3.new(math.cos(a1) * radius, 0, math.sin(a1) * radius)
-		local ring = trim(
-			block(
-				"ZoneRing",
-				Vector3.new(0.45, 0.1, (p1 - p0).Magnitude + 0.04),
-				CFrame.lookAt((p0 + p1) / 2, p1),
-				GOLD,
-				Enum.Material.Neon,
-				parent
-			)
-		)
-		ring.CastShadow = false
-	end
-
-	local spinner = Instance.new("Model")
-	spinner.Name = "Spinner"
-	spinner:SetAttribute("SpinCenter", floor)
-	spinner:SetAttribute("SpinSpeed", 1.2)
-	spinner.Parent = parent
-	local dashes = 12
-	for dash = 0, dashes - 1 do
-		local a = dash / dashes * math.pi * 2
-		local half = (math.pi / dashes) * 0.5
-		local inner = radius - 1.1
-		local p0 = floor + Vector3.new(math.cos(a - half) * inner, 0, math.sin(a - half) * inner)
-		local p1 = floor + Vector3.new(math.cos(a + half) * inner, 0, math.sin(a + half) * inner)
-		local piece = trim(
-			block(
-				"Dash",
-				Vector3.new(0.34, 0.1, (p1 - p0).Magnitude),
-				CFrame.lookAt((p0 + p1) / 2, p1),
-				Color3.fromRGB(110, 230, 255),
-				Enum.Material.Neon,
-				spinner
-			)
-		)
-		piece.CastShadow = false
-	end
-
-	-- The sign over it.
-	local anchor = trim(
-		block(
-			"ZoneSign",
-			Vector3.new(0.2, 0.2, 0.2),
-			CFrame.new(at + Vector3.new(0, 8, 0)),
+		local foot = Vector3.new(door.X + side * (PARKOUR.DOOR_WIDTH / 2 + 0.9), door.Y, inside)
+		candyPost("DoorPost", foot, PARKOUR.DOOR_HEIGHT + 0.8, 1.2, parent)
+		ball(
+			"DoorBulb",
+			0.9,
+			foot + Vector3.new(0, PARKOUR.DOOR_HEIGHT + 1.4, 0),
 			GOLD,
-			Enum.Material.SmoothPlastic,
+			Enum.Material.Neon,
 			parent
 		)
+	end
+	local signAt = Vector3.new(door.X, door.Y + PARKOUR.DOOR_HEIGHT + 2, door.Z - 1.3)
+	sign(
+		"DoorSign",
+		Vector2.new(PARKOUR.DOOR_WIDTH + 2, 3),
+		CFrame.lookAt(signAt, signAt - Vector3.new(0, 0, 1)),
+		`PARKOUR · {PARKOUR.MULTIPLIER}X TIME AT THE TOP`,
+		Color3.fromRGB(255, 220, 120),
+		parent
 	)
-	anchor.Transparency = 1
-
-	local sign = Instance.new("BillboardGui")
-	sign.Name = "Sign"
-	sign.Size = UDim2.fromScale(14, 4)
-	sign.MaxDistance = 300
-	sign.LightInfluence = 0
-	sign.Adornee = anchor
-	sign.Parent = anchor
-
-	local title = Instance.new("TextLabel")
-	title.Name = "Title"
-	title.BackgroundTransparency = 1
-	title.Size = UDim2.fromScale(1, 0.62)
-	title.Font = Enum.Font.FredokaOne
-	title.TextScaled = true
-	title.TextColor3 = Color3.new(1, 1, 1)
-	title.Text = `{PARKOUR.MULTIPLIER}X PARKOUR ZONE`
-	title.Parent = sign
-	local gradient = Instance.new("UIGradient")
-	gradient.Color = ColorSequence.new(Color3.fromRGB(255, 236, 140), Color3.fromRGB(255, 150, 40))
-	gradient.Rotation = 90
-	gradient.Parent = title
-	local outline = Instance.new("UIStroke")
-	outline.Color = Color3.fromRGB(40, 24, 10)
-	outline.Thickness = 3
-	outline.Parent = title
-
-	local line = Instance.new("TextLabel")
-	line.Name = "Rate"
-	line.BackgroundTransparency = 1
-	line.Position = UDim2.fromScale(0, 0.64)
-	line.Size = UDim2.fromScale(1, 0.34)
-	line.Font = Enum.Font.GothamBold
-	line.TextScaled = true
-	line.TextColor3 = Color3.fromRGB(245, 245, 250)
-	line.Text = `+{PARKOUR.MULTIPLIER} TIME/s · always on`
-	line.Parent = sign
-	local lineOutline = Instance.new("UIStroke")
-	lineOutline.Color = Color3.fromRGB(30, 20, 10)
-	lineOutline.Thickness = 2
-	lineOutline.Parent = line
-
-	top = floor
 end
 
 --------------------------------------------------------------------------------
@@ -527,40 +577,96 @@ local function kill(hit: BasePart)
 	local model = hit:FindFirstAncestorOfClass("Model")
 	local player = if model then Players:GetPlayerFromCharacter(model) else nil
 	local rig = if player then Character.rig(player.Character) else nil
-	if rig then
+	if rig and rig.humanoid.Health > 0 then
 		rig.humanoid.Health = 0
 	end
 end
 
--- A strip of glowing lava set into a slab, a little proud of it. Touch it and
--- you die.
+-- Lava you cannot miss: glowing, pulsing (WorldController), lit, throwing
+-- embers, edged in black and yellow, with a skull over it. Touch it and you
+-- die.
 local function buildLava(strip: Lava, parent: Instance)
-	local at = place(strip)
+	local floor = Vector3.new(strip.x, ArenaService.doorway().Y + strip.height, strip.z)
+	local frame = CFrame.new(floor) * CFrame.Angles(0, strip.yaw, 0)
+	local sunk = 0.5
 	local lava = block(
 		"KillBlock",
-		Vector3.new(strip.width, 1.5, strip.depth),
-		CFrame.new(at - Vector3.new(0, 0.6, 0)),
-		LAVA_ORANGE,
-		Enum.Material.CrackedLava,
+		Vector3.new(strip.width, strip.rise + sunk, strip.depth),
+		frame * CFrame.new(0, (strip.rise - sunk) / 2, 0),
+		LAVA_BRIGHT,
+		Enum.Material.Neon,
 		parent
 	)
 	lava.CanTouch = true
+	lava.CastShadow = false
+	lava:SetAttribute("LavaPulse", math.random() * math.pi * 2)
 	lava.Touched:Connect(kill)
+
+	local glow = Instance.new("PointLight")
+	glow.Name = "Glow"
+	glow.Color = Color3.fromRGB(255, 110, 40)
+	glow.Range = 12
+	glow.Brightness = 2.5
+	glow.Parent = lava
 
 	local embers = Instance.new("ParticleEmitter")
 	embers.Name = "Embers"
-	embers.Rate = 8
-	embers.Lifetime = NumberRange.new(0.6, 1.2)
-	embers.Speed = NumberRange.new(1, 3)
+	embers.Rate = 14
+	embers.Lifetime = NumberRange.new(0.6, 1.3)
+	embers.Speed = NumberRange.new(2, 4)
+	embers.SpreadAngle = Vector2.new(25, 25)
 	embers.EmissionDirection = Enum.NormalId.Top
 	embers.Size = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.25),
+		NumberSequenceKeypoint.new(0, 0.28),
 		NumberSequenceKeypoint.new(1, 0),
 	})
-	embers.Color = ColorSequence.new(Color3.fromRGB(255, 200, 80), Color3.fromRGB(255, 60, 20))
+	embers.Color = ColorSequence.new(Color3.fromRGB(255, 220, 90), Color3.fromRGB(255, 50, 10))
 	embers.LightEmission = 1
 	embers:SetAttribute("VisualEffect", true)
 	embers.Parent = lava
+
+	-- Black and yellow stripes across the step just past it: the warning edge.
+	local across = LAYOUT[strip.host].width
+	local stripes = math.max(4, math.floor(across / 0.6))
+	local stripeWidth = across / stripes
+	for index = 0, stripes - 1 do
+		deco(
+			"Hazard",
+			Vector3.new(stripeWidth, 0.06, 0.5),
+			frame
+				* CFrame.new(
+					-across / 2 + (index + 0.5) * stripeWidth,
+					0.03,
+					strip.depth / 2 + 0.25
+				),
+			if index % 2 == 0 then HAZARD_YELLOW else HAZARD_BLACK,
+			Enum.Material.SmoothPlastic,
+			parent
+		)
+	end
+
+	-- A skull floating over it.
+	local skull = Instance.new("BillboardGui")
+	skull.Name = "Skull"
+	skull.Size = UDim2.fromScale(2.4, 2.4)
+	skull.StudsOffsetWorldSpace = Vector3.new(0, strip.rise + 2.4, 0)
+	skull.MaxDistance = 90
+	skull.LightInfluence = 0
+	skull.Adornee = lava
+	skull.Parent = lava
+	local face = Instance.new("TextLabel")
+	face.Name = "Face"
+	face.BackgroundTransparency = 1
+	face.Size = UDim2.fromScale(1, 1)
+	face.Font = Enum.Font.GothamBlack
+	face.TextScaled = true
+	face.Text = "☠"
+	face.TextColor3 = Color3.fromRGB(255, 80, 50)
+	face.Parent = skull
+	local outline = Instance.new("UIStroke")
+	outline.Color = Color3.fromRGB(20, 0, 0)
+	outline.Thickness = 2
+	outline.Parent = face
 
 	table.insert(lavaParts, lava)
 end
@@ -594,16 +700,676 @@ function ParkourService.checkLava()
 end
 
 --------------------------------------------------------------------------------
+-- The pieces
+--------------------------------------------------------------------------------
+
+-- A wooden landing just outside the doorway, level with the floor, with
+-- lanterns and a warning about the lava facing the doorway.
+local function buildLanding(index: number, step: Step, parent: Instance)
+	local frame = frameOf(step)
+	solid(
+		index,
+		Vector3.new(step.width, 1, step.depth),
+		frame * CFrame.new(0, -0.5, 0),
+		WOOD,
+		Enum.Material.WoodPlanks,
+		parent
+	)
+	deco(
+		"Snow",
+		Vector3.new(step.width, 0.12, 0.6),
+		frame * CFrame.new(0, 0.04, step.depth / 2 - 0.3),
+		SNOW,
+		Enum.Material.Snow,
+		parent
+	)
+	for _, side in { -1, 1 } do
+		local foot = (frame * CFrame.new(side * (step.width / 2 - 0.5), 0, step.depth / 2 - 0.5)).Position
+		candyPost("Lantern", foot, 6.6, 0.6, parent)
+		local bulb =
+			ball("LanternBulb", 0.9, foot + Vector3.new(0, 7, 0), GOLD, Enum.Material.Neon, parent)
+		local light = Instance.new("PointLight")
+		light.Color = GOLD
+		light.Range = 10
+		light.Brightness = 1.2
+		light.Parent = bulb
+	end
+	-- Hung between the lanterns over head height, its face toward the doorway.
+	local at = (frame * CFrame.new(0, 6, step.depth / 2 - 0.5)).Position
+	sign(
+		"LavaSign",
+		Vector2.new(6.4, 1.6),
+		CFrame.lookAt(at, at + frame.LookVector),
+		"☠ GLOWING LAVA KILLS ☠",
+		Color3.fromRGB(255, 120, 70),
+		parent
+	)
+end
+
+-- A wrapped present: a box under a lid, ribbon round it both ways, a bow on top.
+local function buildPresent(index: number, step: Step, parent: Instance)
+	local frame = frameOf(step)
+	local colour = ((index - 1) % #WRAPPING) + 1
+	local wrap, ribbon = WRAPPING[colour], RIBBON[colour]
+	local w, d = step.width, step.depth
+	solid(
+		index,
+		Vector3.new(w - 0.16, 1.3, d - 0.16),
+		frame * CFrame.new(0, -0.35 - 0.65, 0),
+		wrap,
+		Enum.Material.SmoothPlastic,
+		parent
+	)
+	solid(
+		index,
+		Vector3.new(w, 0.35, d),
+		frame * CFrame.new(0, -0.175, 0),
+		wrap,
+		Enum.Material.SmoothPlastic,
+		parent
+	)
+	local band = 0.34
+	local plastic = Enum.Material.SmoothPlastic
+	deco(
+		"Ribbon",
+		Vector3.new(w + 0.04, 0.05, band),
+		frame * CFrame.new(0, 0.025, 0),
+		ribbon,
+		plastic,
+		parent
+	)
+	deco(
+		"Ribbon",
+		Vector3.new(band, 0.06, d + 0.04),
+		frame * CFrame.new(0, 0.03, 0),
+		ribbon,
+		plastic,
+		parent
+	)
+	for _, side in { -1, 1 } do
+		deco(
+			"Ribbon",
+			Vector3.new(0.05, 1.62, band),
+			frame * CFrame.new(side * (w / 2 + 0.02), -0.82, 0),
+			ribbon,
+			plastic,
+			parent
+		)
+		deco(
+			"Ribbon",
+			Vector3.new(band, 1.62, 0.05),
+			frame * CFrame.new(0, -0.82, side * (d / 2 + 0.02)),
+			ribbon,
+			plastic,
+			parent
+		)
+		-- The bow's two loops.
+		deco(
+			"Bow",
+			Vector3.new(0.55, 0.3, 0.3),
+			frame * CFrame.new(side * 0.26, 0.24, 0) * CFrame.Angles(0, 0, side * math.rad(-32)),
+			ribbon,
+			plastic,
+			parent
+		)
+	end
+	ball("BowKnot", 0.3, (frame * CFrame.new(0, 0.16, 0)).Position, ribbon, plastic, parent)
+end
+
+-- A peppermint: a white disc with red stripes swirling out from the middle,
+-- and a red band round its edge.
+local function buildDisc(index: number, step: Step, parent: Instance)
+	local frame = frameOf(step)
+	local diameter = step.width
+	local centre = frame * CFrame.new(0, -0.45, 0) * FLAT
+	local disc = solid(
+		index,
+		Vector3.new(0.9, diameter, diameter),
+		centre,
+		CANDY_WHITE,
+		Enum.Material.SmoothPlastic,
+		parent
+	)
+	disc.Shape = Enum.PartType.Cylinder
+	local rim = deco(
+		"Rim",
+		Vector3.new(0.4, diameter + 0.06, diameter + 0.06),
+		centre,
+		CANDY_RED,
+		Enum.Material.SmoothPlastic,
+		parent
+	)
+	rim.Shape = Enum.PartType.Cylinder
+	for spoke = 0, 5 do
+		local angle = spoke / 6 * math.pi * 2
+		deco(
+			"Swirl",
+			Vector3.new(0.42, 0.03, diameter * 0.44),
+			frame
+				* CFrame.Angles(0, angle, 0)
+				* CFrame.new(0, 0.015, diameter * 0.24)
+				* CFrame.Angles(0, 0.35, 0),
+			CANDY_RED,
+			Enum.Material.SmoothPlastic,
+			parent
+		)
+	end
+	ball(
+		"Middle",
+		0.5,
+		(frame * CFrame.new(0, -0.18, 0)).Position,
+		CANDY_RED,
+		Enum.Material.SmoothPlastic,
+		parent
+	)
+end
+
+-- A block of blue ice with snow on top and icicles hanging under it.
+local function buildIce(index: number, step: Step, parent: Instance)
+	local frame = frameOf(step)
+	local w, d = step.width, step.depth
+	solid(
+		index,
+		Vector3.new(w, 0.28, d),
+		frame * CFrame.new(0, -0.14, 0),
+		SNOW,
+		Enum.Material.Snow,
+		parent
+	)
+	local body = solid(
+		index,
+		Vector3.new(w - 0.1, 1.5, d - 0.1),
+		frame * CFrame.new(0, -0.28 - 0.75, 0),
+		ICE,
+		Enum.Material.Ice,
+		parent
+	)
+	body.Transparency = 0.12
+	body.Reflectance = 0.1
+	local under = -0.28 - 1.5
+	for _, spot in
+		{ { -0.28, -0.25, 1.1 }, { 0.3, 0.2, 0.8 }, { 0.05, -0.3, 0.6 }, { -0.25, 0.3, 0.7 } }
+	do
+		icicle(
+			(frame * CFrame.new(spot[1] * w, under, spot[2] * d)).Position,
+			spot[3],
+			0.22,
+			parent
+		)
+	end
+end
+
+-- A candy-cane stick: round, white, striped in red.
+local function buildBeam(index: number, step: Step, parent: Instance)
+	local frame = frameOf(step)
+	local thick = step.width
+	local stick = solid(
+		index,
+		Vector3.new(step.depth, thick, thick),
+		frame * CFrame.new(0, -thick / 2, 0) * ALONG,
+		CANDY_WHITE,
+		Enum.Material.SmoothPlastic,
+		parent
+	)
+	stick.Shape = Enum.PartType.Cylinder
+	local bands = math.floor(step.depth / 0.9)
+	for band = 0, bands - 1 do
+		local z = -step.depth / 2 + (band + 0.5) * step.depth / bands
+		local stripe = deco(
+			"Stripe",
+			Vector3.new(0.3, thick + 0.05, thick + 0.05),
+			frame * CFrame.new(0, -thick / 2, z) * ALONG * CFrame.Angles(0, math.rad(24), 0),
+			CANDY_RED,
+			Enum.Material.SmoothPlastic,
+			parent
+		)
+		stripe.Shape = Enum.PartType.Cylinder
+	end
+	-- Rounded white ends.
+	for _, side in { -1, 1 } do
+		ball(
+			"StickEnd",
+			thick,
+			(frame * CFrame.new(0, -thick / 2, side * step.depth / 2)).Position,
+			CANDY_WHITE,
+			Enum.Material.SmoothPlastic,
+			parent
+		)
+	end
+end
+
+-- A gingerbread bridge: a slab with white icing along the edges, a wavy line
+-- of icing down each side and a gumdrop at each far corner. Its near end is
+-- the lava bar.
+local function buildBridge(index: number, step: Step, parent: Instance)
+	local frame = frameOf(step)
+	local w, d = step.width, step.depth
+	solid(
+		index,
+		Vector3.new(w, 0.9, d),
+		frame * CFrame.new(0, -0.45, 0),
+		GINGER,
+		Enum.Material.SmoothPlastic,
+		parent
+	)
+	for _, side in { -1, 1 } do
+		deco(
+			"Icing",
+			Vector3.new(0.3, 0.08, d),
+			frame * CFrame.new(side * (w / 2 - 0.15), 0.04, 0),
+			ICING,
+			Enum.Material.SmoothPlastic,
+			parent
+		)
+		for dot = 0, math.floor(d / 0.8) - 1 do
+			local y = -0.45 + (if dot % 2 == 0 then 0.18 else -0.18)
+			ball(
+				"IcingDot",
+				0.26,
+				(frame * CFrame.new(side * (w / 2 + 0.02), y, -d / 2 + 0.4 + dot * 0.8)).Position,
+				ICING,
+				Enum.Material.SmoothPlastic,
+				parent
+			)
+		end
+		ball(
+			"Gumdrop",
+			0.6,
+			(frame * CFrame.new(side * (w / 2 - 0.35), 0.15, d / 2 - 0.35)).Position,
+			BULBS[(index + side) % #BULBS + 1],
+			Enum.Material.SmoothPlastic,
+			parent
+		)
+	end
+end
+
+-- A dark stone pad, with snow on the half past its pool of lava.
+local function buildPad(index: number, step: Step, parent: Instance)
+	local frame = frameOf(step)
+	solid(
+		index,
+		Vector3.new(step.width, 1.4, step.depth),
+		frame * CFrame.new(0, -0.7, 0),
+		STONE,
+		Enum.Material.Slate,
+		parent
+	)
+	local safe = step.depth - step.guard - 0.5
+	deco(
+		"Snow",
+		Vector3.new(step.width - 0.3, 0.08, safe - 0.2),
+		frame * CFrame.new(0, 0.04, step.depth / 2 - safe / 2 - 0.1),
+		SNOW,
+		Enum.Material.Snow,
+		parent
+	)
+end
+
+-- A ring of short neon pieces lying flat.
+local function ring(
+	name: string,
+	center: Vector3,
+	radius: number,
+	segments: number,
+	color: Color3,
+	parent: Instance
+)
+	for segment = 0, segments - 1 do
+		local a0 = segment / segments * math.pi * 2
+		local a1 = (segment + 1) / segments * math.pi * 2
+		local p0 = center + Vector3.new(math.cos(a0) * radius, 0, math.sin(a0) * radius)
+		local p1 = center + Vector3.new(math.cos(a1) * radius, 0, math.sin(a1) * radius)
+		local piece = deco(
+			name,
+			Vector3.new(0.42, 0.12, (p1 - p0).Magnitude + 0.04),
+			CFrame.lookAt((p0 + p1) / 2, p1),
+			color,
+			Enum.Material.Neon,
+			parent
+		)
+		piece.CastShadow = false
+	end
+end
+
+local function zoneSign(at: Vector3, parent: Instance)
+	local anchor = deco(
+		"ZoneSign",
+		Vector3.new(0.2, 0.2, 0.2),
+		CFrame.new(at),
+		GOLD,
+		Enum.Material.SmoothPlastic,
+		parent
+	)
+	anchor.Transparency = 1
+	local board = Instance.new("BillboardGui")
+	board.Name = "Sign"
+	board.Size = UDim2.fromScale(14, 4)
+	board.MaxDistance = 300
+	board.LightInfluence = 0
+	board.Adornee = anchor
+	board.Parent = anchor
+	local title = Instance.new("TextLabel")
+	title.Name = "Title"
+	title.BackgroundTransparency = 1
+	title.Size = UDim2.fromScale(1, 0.62)
+	title.Font = Enum.Font.FredokaOne
+	title.TextScaled = true
+	title.TextColor3 = Color3.new(1, 1, 1)
+	title.Text = `{PARKOUR.MULTIPLIER}X PARKOUR ZONE`
+	title.Parent = board
+	local gradient = Instance.new("UIGradient")
+	gradient.Color = ColorSequence.new(Color3.fromRGB(255, 236, 140), Color3.fromRGB(255, 150, 40))
+	gradient.Rotation = 90
+	gradient.Parent = title
+	local outline = Instance.new("UIStroke")
+	outline.Color = Color3.fromRGB(40, 24, 10)
+	outline.Thickness = 3
+	outline.Parent = title
+	local line = Instance.new("TextLabel")
+	line.Name = "Rate"
+	line.BackgroundTransparency = 1
+	line.Position = UDim2.fromScale(0, 0.64)
+	line.Size = UDim2.fromScale(1, 0.34)
+	line.Font = Enum.Font.GothamBold
+	line.TextScaled = true
+	line.TextColor3 = Color3.fromRGB(245, 245, 250)
+	line.Text = `+{PARKOUR.MULTIPLIER} TIME/s · always on`
+	line.Parent = board
+	local lineOutline = Instance.new("UIStroke")
+	lineOutline.Color = Color3.fromRGB(30, 20, 10)
+	lineOutline.Thickness = 2
+	lineOutline.Parent = line
+end
+
+-- The top: a round platform of ice and snow on the tree's tip, ringed in
+-- gold, with candy-cane posts strung with lights, the zone in the middle and
+-- a great star hanging over it.
+local function buildTop(index: number, step: Step, parent: Instance)
+	local at = placeOf(step)
+	local radius = step.width / 2
+	local snow = block(
+		"ParkourTop",
+		Vector3.new(0.3, radius * 2, radius * 2),
+		CFrame.new(at - Vector3.new(0, 0.15, 0)) * FLAT,
+		SNOW,
+		Enum.Material.Snow,
+		parent
+	)
+	snow.Shape = Enum.PartType.Cylinder
+	snow:SetAttribute("Step", index)
+	local body = block(
+		"ParkourTop",
+		Vector3.new(1.6, radius * 2 - 0.4, radius * 2 - 0.4),
+		CFrame.new(at - Vector3.new(0, 0.3 + 0.8, 0)) * FLAT,
+		ICE,
+		Enum.Material.Ice,
+		parent
+	)
+	body.Shape = Enum.PartType.Cylinder
+	body:SetAttribute("Step", index)
+	for _, spot in
+		{ { 0.6, 1.8 }, { -0.4, 1.2 }, { 0.1, 2.4 }, { -0.75, 1.5 }, { 0.85, 1 }, { -0.1, 1.9 } }
+	do
+		local a = spot[1] * math.pi
+		local edge = at
+			+ Vector3.new(math.cos(a) * (radius - 1.2), -1.9, math.sin(a) * (radius - 1.2))
+		icicle(edge, spot[2], 0.3, parent)
+	end
+
+	local floor = at + Vector3.new(0, 0.06, 0)
+	ring("Rim", floor, radius - 0.2, 44, GOLD, parent)
+
+	-- Candy-cane posts round the edge with lights strung between them.
+	local posts = 8
+	local tops: { Vector3 } = {}
+	for post = 0, posts - 1 do
+		local a = (post + 0.5) / posts * math.pi * 2
+		local foot = at + Vector3.new(math.cos(a) * (radius - 0.7), 0, math.sin(a) * (radius - 0.7))
+		candyPost("TopPost", foot, 3.4, 0.5, parent)
+		ball("PostBulb", 0.6, foot + Vector3.new(0, 3.7, 0), GOLD, Enum.Material.Neon, parent)
+		table.insert(tops, foot + Vector3.new(0, 3.3, 0))
+	end
+	for post = 1, posts do
+		local a, b = tops[post], tops[post % posts + 1]
+		for bulb = 1, 5 do
+			local t = bulb / 6
+			local sag = math.sin(t * math.pi) * 0.9
+			local spot = a:Lerp(b, t) - Vector3.new(0, sag, 0)
+			ball(
+				"StringBulb",
+				0.3,
+				spot,
+				BULBS[(post + bulb) % #BULBS + 1],
+				Enum.Material.Neon,
+				parent
+			).CastShadow =
+				false
+		end
+	end
+
+	-- The zone: a gold ring with cyan dashes circling inside it.
+	local zoneRadius = PARKOUR.ZONE_RADIUS
+	ring("ZoneRing", floor, zoneRadius, 36, GOLD, parent)
+	local spinner = Instance.new("Model")
+	spinner.Name = "Spinner"
+	spinner:SetAttribute("SpinCenter", floor)
+	spinner:SetAttribute("SpinSpeed", 1.2)
+	spinner.Parent = parent
+	local dashes = 14
+	for dash = 0, dashes - 1 do
+		local a = dash / dashes * math.pi * 2
+		local half = (math.pi / dashes) * 0.5
+		local inner = zoneRadius - 1.1
+		local p0 = floor + Vector3.new(math.cos(a - half) * inner, 0, math.sin(a - half) * inner)
+		local p1 = floor + Vector3.new(math.cos(a + half) * inner, 0, math.sin(a + half) * inner)
+		deco(
+			"Dash",
+			Vector3.new(0.34, 0.1, (p1 - p0).Magnitude),
+			CFrame.lookAt((p0 + p1) / 2, p1),
+			Color3.fromRGB(110, 230, 255),
+			Enum.Material.Neon,
+			spinner
+		).CastShadow =
+			false
+	end
+
+	-- The star: rays in two planes round a glowing heart, high over the zone.
+	local starAt = at + Vector3.new(0, 15, 0)
+	for _, plane in { 0, math.rad(90) } do
+		for _, tilt in { 0, 45, 90, 135 } do
+			deco(
+				"StarRay",
+				Vector3.new(1, 8, 1),
+				CFrame.new(starAt)
+					* CFrame.Angles(0, plane, 0)
+					* CFrame.Angles(0, 0, math.rad(tilt)),
+				GOLD,
+				Enum.Material.Neon,
+				parent
+			).CastShadow =
+				false
+		end
+	end
+	local heart = ball("Star", 3.6, starAt, GOLD, Enum.Material.Neon, parent)
+	heart.CastShadow = false
+	local shine = Instance.new("PointLight")
+	shine.Color = GOLD
+	shine.Range = 40
+	shine.Brightness = 1.6
+	shine.Parent = heart
+
+	zoneSign(at + Vector3.new(0, 8, 0), parent)
+	top = floor
+end
+
+--------------------------------------------------------------------------------
+-- The giant tree and the clouds
+--------------------------------------------------------------------------------
+
+-- Scenery only: nothing in it can be stood on, hit or touched.
+local function scenery(model: Instance)
+	for _, part in model:GetDescendants() do
+		if part:IsA("BasePart") then
+			part.CanCollide = false
+			part.CanQuery = false
+			part.CanTouch = false
+		end
+	end
+end
+
+-- Radius and height of each tier of the giant tree, bottom first; each tier
+-- starts two thirds of the way up the one below.
+local function treeTiers(): { { y: number, radius: number, height: number } }
+	local tiers = {}
+	local y = 0
+	for tier = 0, TREE.tiers - 1 do
+		local t = tier / (TREE.tiers - 1)
+		local height = 15 + (10 - 15) * t
+		table.insert(tiers, { y = y, radius = 17 + (4 - 17) * t, height = height })
+		y += height * 0.66
+	end
+	return tiers
+end
+
+local function buildTree(parent: Instance)
+	local tree = Instance.new("Model")
+	tree.Name = "GiantTree"
+	local door = ArenaService.doorway()
+	local base = Vector3.new(door.X + TREE.x, door.Y + TREE.bottom, door.Z + TREE.z)
+	local sides = 12
+	local tiers = treeTiers()
+
+	-- The trunk, down into the clouds.
+	local trunk = deco(
+		"Trunk",
+		Vector3.new(30, 5, 5),
+		CFrame.new(base - Vector3.new(0, 11, 0)) * FLAT,
+		BARK,
+		Enum.Material.Wood,
+		tree
+	)
+	trunk.Shape = Enum.PartType.Cylinder
+
+	for index, tier in tiers do
+		local t = (index - 1) / (#tiers - 1)
+		local tierBase = base + Vector3.new(0, tier.y, 0)
+		local turn = if index % 2 == 0 then math.pi / sides else 0
+		local green = if index % 2 == 0 then PINE_LIGHT else PINE
+		ArenaService.cone(
+			`TreeTier{index}`,
+			tierBase,
+			tier.radius,
+			tier.height,
+			sides,
+			turn,
+			green,
+			Enum.Material.SmoothPlastic,
+			tree
+		)
+		ArenaService.cone(
+			`TreeSnow{index}`,
+			tierBase,
+			tier.radius,
+			tier.height,
+			sides,
+			turn,
+			SNOW,
+			Enum.Material.Snow,
+			tree,
+			0.78,
+			0.5
+		)
+
+		-- Baubles round the tier's lower edge.
+		local baubles = 9 - math.floor((index - 1) / 2)
+		for bauble = 0, baubles - 1 do
+			local a = turn + (bauble + index * 0.37) / baubles * math.pi * 2
+			local reach = tier.radius * 0.88 + 0.4
+			local spot = tierBase
+				+ Vector3.new(math.cos(a) * reach, tier.height * 0.12 - 0.4, math.sin(a) * reach)
+			ball(
+				"Bauble",
+				1.3 - t * 0.4,
+				spot,
+				BULBS[(bauble + index) % #BULBS + 1],
+				Enum.Material.Neon,
+				tree
+			).CastShadow =
+				false
+		end
+	end
+
+	-- A string of lights winding up the tree, just off its branches.
+	local last = tiers[#tiers]
+	local height = last.y + last.height - 6
+	local bulbs = 90
+	for bulb = 0, bulbs - 1 do
+		local t = bulb / bulbs
+		local h = 2 + t * height
+		local radius = 0
+		for _, tier in tiers do
+			if h >= tier.y and h <= tier.y + tier.height then
+				radius = math.max(radius, tier.radius * (1 - (h - tier.y) / tier.height))
+			end
+		end
+		local a = t * math.pi * 2 * 5
+		local spot = base
+			+ Vector3.new(math.cos(a) * (radius + 0.25), h, math.sin(a) * (radius + 0.25))
+		ball("TreeLight", 0.45, spot, BULBS[bulb % #BULBS + 1], Enum.Material.Neon, tree).CastShadow =
+			false
+	end
+
+	tree.Parent = parent
+	scenery(tree)
+end
+
+-- A sea of cloud far below the course, which you fall into, not onto.
+local function buildClouds(parent: Instance)
+	local clouds = Instance.new("Model")
+	clouds.Name = "Clouds"
+	local door = ArenaService.doorway()
+	local level = door.Y - PARKOUR.FALL_DEPTH - 12
+	-- The same clouds every time: a small fixed sequence of numbers.
+	local seed = 1225
+	local function between(low: number, high: number): number
+		seed = (seed * 1103515245 + 12345) % 2147483648
+		return low + (high - low) * seed / 2147483648
+	end
+	for _ = 1, 22 do
+		local x = door.X + TREE.x + between(-48, 48)
+		local z = door.Z + TREE.z + between(-40, 40)
+		local width = between(18, 34)
+		local puff = deco(
+			"Cloud",
+			Vector3.new(1, 1, 1),
+			CFrame.new(x, level + between(-4, 3), z),
+			Color3.fromRGB(246, 248, 255),
+			Enum.Material.SmoothPlastic,
+			clouds
+		)
+		puff.Transparency = 0.08
+		puff.CastShadow = false
+		local mesh = Instance.new("SpecialMesh")
+		mesh.MeshType = Enum.MeshType.Sphere
+		mesh.Scale = Vector3.new(width, between(6, 10), width * between(0.6, 1))
+		mesh.Parent = puff
+	end
+	clouds.Parent = parent
+	scenery(clouds)
+end
+
+--------------------------------------------------------------------------------
 -- Lifecycle
 --------------------------------------------------------------------------------
 
-local BUILDERS: { [StepKind]: (number, Step, Vector3, Instance) -> () } = {
+local BUILDERS: { [StepKind]: (number, Step, Instance) -> () } = {
 	Landing = buildLanding,
 	Present = buildPresent,
-	Beam = buildBeam,
 	Disc = buildDisc,
+	Pad = buildPad,
 	Ice = buildIce,
-	Slab = buildSlab,
+	Bridge = buildBridge,
+	Beam = buildBeam,
 	Top = buildTop,
 }
 
@@ -611,14 +1377,15 @@ local function build(folder: Instance)
 	local model = Instance.new("Model")
 	model.Name = "Parkour"
 
-	local door = ArenaService.doorway()
-	buildDoorway(door, model)
+	buildDoorway(ArenaService.doorway(), model)
 	for index, step in LAYOUT do
-		BUILDERS[step.kind](index, step, place(step), model)
+		BUILDERS[step.kind](index, step, model)
 	end
-	for _, strip in LAVA do
+	for _, strip in ParkourService.lava() do
 		buildLava(strip, model)
 	end
+	buildTree(model)
+	buildClouds(model)
 	model.Parent = folder
 
 	local zoneAt = top

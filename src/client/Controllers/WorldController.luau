@@ -40,6 +40,10 @@ local bobbers: { Bobber } = {}
 type Shimmer = { part: BasePart, hue: number }
 local shimmers: { Shimmer } = {}
 local turningGradients: { UIGradient } = {}
+-- Lava on the parkour, with where each one is in its throb.
+local lavaPulses: { { part: BasePart, phase: number } } = {}
+local LAVA_DEEP = Color3.fromRGB(220, 30, 10)
+local LAVA_HOT = Color3.fromRGB(255, 140, 30)
 local hitboxFolder: Folder
 local hitboxes: { [Player]: SelectionBox } = {}
 
@@ -77,6 +81,10 @@ local function track(instance: Instance)
 		local hue = instance:GetAttribute("RainbowHue")
 		if typeof(hue) == "number" then
 			table.insert(shimmers, { part = instance, hue = hue })
+		end
+		local phase = instance:GetAttribute("LavaPulse")
+		if typeof(phase) == "number" then
+			table.insert(lavaPulses, { part = instance, phase = phase })
 		end
 	elseif instance:IsA("UIGradient") and instance:GetAttribute("RainbowShift") == true then
 		table.insert(turningGradients, instance)
@@ -120,6 +128,20 @@ end
 
 -- Moves everything for this frame. Exposed for the smoke test.
 function WorldController.step(now: number)
+	-- Lava throbs between deep red and hot orange, and its glow with it.
+	for index = #lavaPulses, 1, -1 do
+		local pulse = lavaPulses[index]
+		if pulse.part.Parent == nil then
+			table.remove(lavaPulses, index)
+		else
+			local heat = (math.sin(now * 4 + pulse.phase) + 1) / 2
+			pulse.part.Color = LAVA_DEEP:Lerp(LAVA_HOT, heat)
+			local glow = pulse.part:FindFirstChildOfClass("PointLight")
+			if glow then
+				glow.Brightness = 1.5 + heat * 2
+			end
+		end
+	end
 	for index = #shimmers, 1, -1 do
 		local shimmer = shimmers[index]
 		if shimmer.part.Parent == nil then
@@ -227,6 +249,7 @@ function WorldController.start()
 		elseif
 			descendant:GetAttribute("RainbowHue") ~= nil
 			or descendant:GetAttribute("RainbowShift") ~= nil
+			or descendant:GetAttribute("LavaPulse") ~= nil
 		then
 			track(descendant)
 		end

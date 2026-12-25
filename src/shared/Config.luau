@@ -673,8 +673,9 @@ return table.freeze({
 	}),
 
 	-- The parkour world: through a doorway in the ice wall at the far end of
-	-- the dome, opposite the sword stall, out into the open sky. A zone that
-	-- never ends waits on top. Fall and you die.
+	-- the dome, opposite the sword stall, out into the sky, where the course
+	-- winds up a giant tree. A zone that never ends waits on top. Fall, or
+	-- touch the lava, and you die.
 	PARKOUR = table.freeze({
 		MULTIPLIER = 20,
 		-- Radius of the zone on the top platform.
@@ -685,9 +686,9 @@ return table.freeze({
 		-- The open air the course sits in, past the doorway, which counts as
 		-- part of the arena: either side of the doorway's middle, how far out
 		-- from the wall, and how high above the floor.
-		AREA_HALF_WIDTH = 30,
-		AREA_LENGTH = 112,
-		AREA_HEIGHT = 70,
+		AREA_HALF_WIDTH = 50,
+		AREA_LENGTH = 70,
+		AREA_HEIGHT = 85,
 		-- Anyone this far below the dome's floor has fallen, and dies.
 		FALL_DEPTH = 25,
 		-- No tree stands this close to the doorway, so nothing blocks it.

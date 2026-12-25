@@ -38,16 +38,25 @@ Solo works: there are no rounds and no minimum player count.
   withdraw it. One rule: no deposits for 10 seconds after you are hit, so a
   fight you are losing can't be escaped by banking.
 - **The parkour world** is through a doorway in the ice wall at the far end
-  of the dome, straight across from the sword stall (no tree in the way).
-  Step out onto a wooden landing in the open sky and climb 25 pieces --
-  wrapped presents, narrow candy-cane beams, peppermint discs, blocks of ice
-  and dark stone slabs -- to a medium platform 48 studs up. On top is a
-  **20x time zone that never ends**; it pays only up there. Strips of
-  glowing **lava** cross three of the stone stretches: touch it and you die,
-  so jump it. There is nothing underneath, so **falling off kills you** too
-  (and, like any death, you lose the time you carry). Every jump is within a
-  normal Roblox jump, and no piece hangs low enough over another to bump
-  your head.
+  of the dome, straight across from the sword stall. Outside, a **giant
+  Christmas tree** rises out of the clouds, and the course winds once round
+  it: wrapped presents with bows, peppermint discs, blocks of ice hung with
+  icicles, candy-cane sticks, gingerbread bridges and dark stone pads, 24
+  pieces up to a round platform 58 studs up, ringed with candy-cane posts and
+  lights under a great gold star. On top is a **20x time zone that never
+  ends**; it pays only up there.
+  - **One by one.** No piece can be skipped: from any piece only the next is
+    in reach (even a perfect jump falls three studs short of the one after),
+    and the next lap is always far overhead. Every jump is within a normal
+    Roblox jump.
+  - **Kill blocks** are glowing, pulsing lava with a skull over each, embers
+    and a black-and-yellow edge. A bar of lava, wider than the bridge, guards
+    the near end of each bridge, so the only way on is over it; a pool of
+    lava covers the near half of each stone pad, so you have to land past
+    it. Touch lava and you die.
+  - **Falling kills you**: there is nothing under the course but cloud, and
+    the tree and the clouds are scenery you fall through. Like any death,
+    you lose the time you carry.
 - **SAFE ZONE / PVP ON** switches the instant you cross the plaza's edge.
 - **Time orbs** float over the snow now and then: every 15 seconds there is a
   30% chance one appears, up to four at once. Four colours, cheapest first:
