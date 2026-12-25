@@ -42,8 +42,8 @@ local shimmers: { Shimmer } = {}
 local turningGradients: { UIGradient } = {}
 -- Lava on the parkour, with where each one is in its throb.
 local lavaPulses: { { part: BasePart, phase: number } } = {}
-local LAVA_DEEP = Color3.fromRGB(220, 30, 10)
-local LAVA_HOT = Color3.fromRGB(255, 140, 30)
+local LAVA_DEEP = Color3.fromRGB(150, 0, 0)
+local LAVA_HOT = Color3.fromRGB(255, 40, 34)
 local hitboxFolder: Folder
 local hitboxes: { [Player]: SelectionBox } = {}
 
@@ -128,7 +128,7 @@ end
 
 -- Moves everything for this frame. Exposed for the smoke test.
 function WorldController.step(now: number)
-	-- Lava throbs between deep red and hot orange, and its glow with it.
+	-- Kill blocks throb between dark red and bright red, and their glow with them.
 	for index = #lavaPulses, 1, -1 do
 		local pulse = lavaPulses[index]
 		if pulse.part.Parent == nil then

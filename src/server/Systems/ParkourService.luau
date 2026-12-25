@@ -14,9 +14,9 @@
 -- Fall and you die: there is nothing under the course but cloud. The tree and
 -- the clouds are only scenery, so nobody climbs the tree or lands on a cloud.
 --
--- Kill blocks are bright, pulsing lava, marked with a skull, and they guard
--- the way on: a bar of lava across the near end of each gingerbread bridge,
--- wider than the bridge, so the only way on is over it; and a pool of lava
+-- Kill blocks are glowing, spiked, red -- no mistaking them -- and they guard
+-- the way on: a red bar across the near end of each gingerbread bridge,
+-- wider than the bridge, so the only way on is over it; and a red pool
 -- across the near half of each stone pad, so you land past it.
 
 local Players = game:GetService("Players")
@@ -299,7 +299,8 @@ local WOOD = Color3.fromRGB(110, 72, 44)
 local PINE = Color3.fromRGB(30, 92, 56)
 local PINE_LIGHT = Color3.fromRGB(44, 116, 70)
 local BARK = Color3.fromRGB(84, 56, 38)
-local LAVA_BRIGHT = Color3.fromRGB(255, 58, 12)
+local KILL_RED = Color3.fromRGB(235, 18, 18)
+local KILL_SPIKE = Color3.fromRGB(190, 8, 8)
 local HAZARD_YELLOW = Color3.fromRGB(250, 204, 30)
 local HAZARD_BLACK = Color3.fromRGB(24, 24, 28)
 local BULBS = {
@@ -582,18 +583,39 @@ local function kill(hit: BasePart)
 	end
 end
 
--- Lava you cannot miss: glowing, pulsing (WorldController), lit, throwing
--- embers, edged in black and yellow, with a skull over it. Touch it and you
--- die.
+-- A kill block you cannot miss: a glowing red core that throbs (see
+-- WorldController) inside a shimmering red energy shell, bristling with red
+-- spikes, lit red, throwing sparks, with a red skull over it. A bar has a
+-- black-and-yellow post at each end; a black-and-yellow edge marks where the
+-- safe part starts. The spikes stand exactly as high as the kill zone over
+-- the block (checkLava), so what you see is what kills you.
+local SPIKE_HEIGHT = 0.6
+
+local function spike(at: Vector3, radius: number, height: number, parent: Instance)
+	ArenaService.cone(
+		"KillSpike",
+		at,
+		radius,
+		height,
+		4,
+		math.pi / 4,
+		KILL_SPIKE,
+		Enum.Material.Neon,
+		parent
+	)
+end
+
 local function buildLava(strip: Lava, parent: Instance)
 	local floor = Vector3.new(strip.x, ArenaService.doorway().Y + strip.height, strip.z)
 	local frame = CFrame.new(floor) * CFrame.Angles(0, strip.yaw, 0)
+	local bar = strip.rise >= 1
 	local sunk = 0.5
+	local core = frame * CFrame.new(0, (strip.rise - sunk) / 2, 0)
 	local lava = block(
 		"KillBlock",
 		Vector3.new(strip.width, strip.rise + sunk, strip.depth),
-		frame * CFrame.new(0, (strip.rise - sunk) / 2, 0),
-		LAVA_BRIGHT,
+		core,
+		KILL_RED,
 		Enum.Material.Neon,
 		parent
 	)
@@ -602,28 +624,90 @@ local function buildLava(strip: Lava, parent: Instance)
 	lava:SetAttribute("LavaPulse", math.random() * math.pi * 2)
 	lava.Touched:Connect(kill)
 
+	-- The energy shell round it.
+	local shell = deco(
+		"KillGlow",
+		Vector3.new(strip.width + 0.3, strip.rise + sunk + 0.3, strip.depth + 0.3),
+		core,
+		KILL_RED,
+		Enum.Material.ForceField,
+		parent
+	)
+	shell.CastShadow = false
+
+	-- Spikes: a row along the top of a bar, a grid poking out of a pool.
+	local topY = strip.rise
+	if bar then
+		local count = math.max(3, math.floor(strip.width / 0.75))
+		for index = 0, count - 1 do
+			local x = -strip.width / 2 + (index + 0.5) * strip.width / count
+			spike((frame * CFrame.new(x, topY, 0)).Position, 0.24, SPIKE_HEIGHT, parent)
+		end
+		-- Black-and-yellow posts at its ends, out past the bridge.
+		for _, side in { -1, 1 } do
+			local x = side * (strip.width / 2 + 0.2)
+			local height = strip.rise + 1.4
+			deco(
+				"KillPost",
+				Vector3.new(0.5, height, 0.5),
+				frame * CFrame.new(x, height / 2 - sunk, 0),
+				HAZARD_BLACK,
+				Enum.Material.Metal,
+				parent
+			)
+			for band = 0, 2 do
+				deco(
+					"KillPostBand",
+					Vector3.new(0.54, 0.3, 0.54),
+					frame * CFrame.new(x, -sunk + 0.35 + band * 0.62, 0),
+					HAZARD_YELLOW,
+					Enum.Material.SmoothPlastic,
+					parent
+				)
+			end
+			ball(
+				"KillPostLight",
+				0.45,
+				(frame * CFrame.new(x, height - sunk + 0.2, 0)).Position,
+				KILL_RED,
+				Enum.Material.Neon,
+				parent
+			)
+		end
+	else
+		local across = math.max(2, math.floor(strip.width / 1.1))
+		local along = math.max(2, math.floor(strip.depth / 1.1))
+		for i = 0, across - 1 do
+			for j = 0, along - 1 do
+				local x = -strip.width / 2 + (i + 0.5) * strip.width / across
+				local z = -strip.depth / 2 + (j + 0.5) * strip.depth / along
+				spike((frame * CFrame.new(x, topY, z)).Position, 0.2, SPIKE_HEIGHT - 0.1, parent)
+			end
+		end
+	end
+
 	local glow = Instance.new("PointLight")
 	glow.Name = "Glow"
-	glow.Color = Color3.fromRGB(255, 110, 40)
+	glow.Color = Color3.fromRGB(255, 40, 30)
 	glow.Range = 12
 	glow.Brightness = 2.5
 	glow.Parent = lava
 
-	local embers = Instance.new("ParticleEmitter")
-	embers.Name = "Embers"
-	embers.Rate = 14
-	embers.Lifetime = NumberRange.new(0.6, 1.3)
-	embers.Speed = NumberRange.new(2, 4)
-	embers.SpreadAngle = Vector2.new(25, 25)
-	embers.EmissionDirection = Enum.NormalId.Top
-	embers.Size = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.28),
+	local sparks = Instance.new("ParticleEmitter")
+	sparks.Name = "Sparks"
+	sparks.Rate = 16
+	sparks.Lifetime = NumberRange.new(0.5, 1.1)
+	sparks.Speed = NumberRange.new(2, 4.5)
+	sparks.SpreadAngle = Vector2.new(30, 30)
+	sparks.EmissionDirection = Enum.NormalId.Top
+	sparks.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.26),
 		NumberSequenceKeypoint.new(1, 0),
 	})
-	embers.Color = ColorSequence.new(Color3.fromRGB(255, 220, 90), Color3.fromRGB(255, 50, 10))
-	embers.LightEmission = 1
-	embers:SetAttribute("VisualEffect", true)
-	embers.Parent = lava
+	sparks.Color = ColorSequence.new(Color3.fromRGB(255, 120, 110), Color3.fromRGB(200, 0, 0))
+	sparks.LightEmission = 1
+	sparks:SetAttribute("VisualEffect", true)
+	sparks.Parent = lava
 
 	-- Black and yellow stripes across the step just past it: the warning edge.
 	local across = LAYOUT[strip.host].width
@@ -645,11 +729,11 @@ local function buildLava(strip: Lava, parent: Instance)
 		)
 	end
 
-	-- A skull floating over it.
+	-- A red skull floating over it.
 	local skull = Instance.new("BillboardGui")
 	skull.Name = "Skull"
-	skull.Size = UDim2.fromScale(2.4, 2.4)
-	skull.StudsOffsetWorldSpace = Vector3.new(0, strip.rise + 2.4, 0)
+	skull.Size = UDim2.fromScale(2.6, 2.6)
+	skull.StudsOffsetWorldSpace = Vector3.new(0, strip.rise + 2.6, 0)
 	skull.MaxDistance = 90
 	skull.LightInfluence = 0
 	skull.Adornee = lava
@@ -661,11 +745,11 @@ local function buildLava(strip: Lava, parent: Instance)
 	face.Font = Enum.Font.GothamBlack
 	face.TextScaled = true
 	face.Text = "☠"
-	face.TextColor3 = Color3.fromRGB(255, 80, 50)
+	face.TextColor3 = Color3.fromRGB(255, 36, 36)
 	face.Parent = skull
 	local outline = Instance.new("UIStroke")
-	outline.Color = Color3.fromRGB(20, 0, 0)
-	outline.Thickness = 2
+	outline.Color = Color3.fromRGB(30, 0, 0)
+	outline.Thickness = 2.5
 	outline.Parent = face
 
 	table.insert(lavaParts, lava)
@@ -740,7 +824,7 @@ local function buildLanding(index: number, step: Step, parent: Instance)
 		"LavaSign",
 		Vector2.new(6.4, 1.6),
 		CFrame.lookAt(at, at + frame.LookVector),
-		"☠ GLOWING LAVA KILLS ☠",
+		"☠ RED BLOCKS KILL ☠",
 		Color3.fromRGB(255, 120, 70),
 		parent
 	)
@@ -1373,6 +1457,8 @@ local BUILDERS: { [StepKind]: (number, Step, Instance) -> () } = {
 	Top = buildTop,
 }
 
+local SOLID = { ParkourStep = true, ParkourTop = true, KillBlock = true }
+
 local function build(folder: Instance)
 	local model = Instance.new("Model")
 	model.Name = "Parkour"
@@ -1386,6 +1472,15 @@ local function build(folder: Instance)
 	end
 	buildTree(model)
 	buildClouds(model)
+	-- Everything but the pieces and the kill blocks is dressing: spikes,
+	-- icicles, ribbons and the rest are never in the way of a foot or a sword.
+	for _, part in model:GetDescendants() do
+		if part:IsA("BasePart") and not SOLID[part.Name] then
+			part.CanCollide = false
+			part.CanQuery = false
+			part.CanTouch = false
+		end
+	end
 	model.Parent = folder
 
 	local zoneAt = top

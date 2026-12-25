@@ -49,11 +49,14 @@ Solo works: there are no rounds and no minimum player count.
     in reach (even a perfect jump falls three studs short of the one after),
     and the next lap is always far overhead. Every jump is within a normal
     Roblox jump.
-  - **Kill blocks** are glowing, pulsing lava with a skull over each, embers
-    and a black-and-yellow edge. A bar of lava, wider than the bridge, guards
-    the near end of each bridge, so the only way on is over it; a pool of
-    lava covers the near half of each stone pad, so you have to land past
-    it. Touch lava and you die.
+  - **Kill blocks** are red and impossible to miss: a glowing red core that
+    throbs inside a shimmering red energy shell, bristling with red spikes,
+    lit red, throwing sparks, with a red skull floating over each. A red
+    bar, wider than the bridge and with black-and-yellow posts at its ends,
+    guards the near end of each bridge, so the only way on is over it; a
+    spiked red pool covers the near half of each stone pad, so you have to
+    land past it. The spikes are exactly as tall as the kill zone. Touch one
+    and you die; a sign at the start warns: RED BLOCKS KILL.
   - **Falling kills you**: there is nothing under the course but cloud, and
     the tree and the clouds are scenery you fall through. Like any death,
     you lose the time you carry.

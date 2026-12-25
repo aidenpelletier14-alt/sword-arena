@@ -2206,7 +2206,22 @@ if not runClient and not runBoot and workspace:FindFirstChild("Arena") then
 		end
 		assert(blocks == #strips, `{blocks} kill blocks for {#strips} strips`)
 		local warning = arena:FindFirstChild("LavaSign", true)
-		assert(warning and string.find(warning:FindFirstChild("Sign", true):FindFirstChild("Text").Text, "LAVA"), "no lava warning at the start")
+		assert(warning and string.find(warning:FindFirstChild("Sign", true):FindFirstChild("Text").Text, "KILL"), "no kill block warning at the start")
+		-- Red, spiked and shimmering.
+		for _, part in arena:FindFirstChild("Parkour"):GetChildren() do
+			if part.Name == "KillBlock" then
+				assert(part.Color.R > 0.8 and part.Color.G < 0.15 and part.Color.B < 0.15, "a kill block is not red")
+			end
+		end
+		local spikes, shells = 0, 0
+		for _, part in arena:FindFirstChild("Parkour"):GetChildren() do
+			if part.Name == "KillSpike" then spikes += 1 end
+			if part.Name == "KillGlow" then
+				shells += 1
+				assert(not part.CanCollide and part.Material.Name == "ForceField", "a kill block's shell is wrong")
+			end
+		end
+		assert(shells == blocks and spikes >= blocks * 4 * 8, `{shells} shells, {spikes} spike faces`)
 	end)
 
 	step("parkour: lava kills, falling off kills, the safe part does not", function()
