@@ -13,6 +13,8 @@ wally.lock
 # Toolchain
 sourcemap.json
 roblox.toml
+# Rojo downloaded into the folder, as the README suggests
+rojo.exe
 
 # OS
 .DS_Store
