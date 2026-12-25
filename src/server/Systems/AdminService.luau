@@ -33,6 +33,7 @@ local ADMIN = Config.ADMIN
 local AdminService = {}
 
 local notice: RemoteEvent
+local adminAction: RemoteEvent
 
 -- UserIds with owner powers: the configured ones, plus whatever the owner's
 -- username resolves to at startup.
@@ -401,6 +402,82 @@ function AdminService.run(player: Player, text: string): string?
 end
 
 --------------------------------------------------------------------------------
+-- The owner panel
+--------------------------------------------------------------------------------
+
+-- Each panel button becomes the same command the owner could have typed, so
+-- both paths share one set of checks. Everything from the client is treated
+-- as hostile until proven otherwise: the action must be one of these, the
+-- target must look like a Roblox username, and values and reasons are
+-- length-limited and stripped of anything a command could trip on.
+local PANEL_ACTIONS: { [string]: (target: string, value: string, reason: string) -> string } = {
+	give = function(target, value)
+		return `/give_others_time {target} {value}`
+	end,
+	set = function(target, value)
+		return `/set_time {target} {value}`
+	end,
+	kick = function(target, _value, reason)
+		return `/kick {target} {reason}`
+	end,
+	timeout = function(target, value, reason)
+		return `/timeout {target} {value} {reason}`
+	end,
+	ban = function(target, _value, reason)
+		return `/ban {target} {reason}`
+	end,
+	giveall = function(_target, value)
+		return `/give_others_time all {value}`
+	end,
+	unban = function(_target, value)
+		return `/unban {value}`
+	end,
+}
+
+local function clean(value: unknown, pattern: string, limit: number): string?
+	if typeof(value) ~= "string" or #value > limit then
+		return nil
+	end
+	if value ~= "" and not string.match(value, pattern) then
+		return nil
+	end
+	return value
+end
+
+-- Runs one panel action. Returns the reply sent, or nil if the request was
+-- malformed. Public so the smoke test can drive it.
+function AdminService.panelAction(
+	player: Player,
+	action: unknown,
+	target: unknown,
+	value: unknown,
+	reason: unknown
+): string?
+	if typeof(action) ~= "string" then
+		return nil
+	end
+	local build = PANEL_ACTIONS[action]
+	local cleanTarget = clean(target, "^[%w_]+$", 20)
+	local cleanValue = clean(value, "^[%w%.]+$", 20)
+	local cleanReason = if typeof(reason) == "string"
+		then string.sub(string.gsub(reason, "[%c]", " "), 1, 80)
+		else ""
+	if not build or not cleanTarget or not cleanValue then
+		return nil
+	end
+	return AdminService.run(player, build(cleanTarget, cleanValue, cleanReason))
+end
+
+-- Flags each player's owner status on the player, where every client can read
+-- it: the panel uses it to decide whether to show itself. It grants nothing --
+-- the server checks again on every action.
+function AdminService.markOwners()
+	for _, player in Players:GetPlayers() do
+		player:SetAttribute("IsOwner", AdminService.isOwner(player))
+	end
+end
+
+--------------------------------------------------------------------------------
 -- Chat
 --------------------------------------------------------------------------------
 
@@ -450,10 +527,20 @@ end
 
 function AdminService.init()
 	notice = Remotes.get("Notice")
+	adminAction = Remotes.get("AdminAction")
 end
 
 function AdminService.start()
 	hookChat()
+
+	adminAction.OnServerEvent:Connect(function(player, action, target, value, reason)
+		AdminService.panelAction(player, action, target, value, reason)
+	end)
+
+	AdminService.markOwners()
+	Players.PlayerAdded:Connect(function(player)
+		player:SetAttribute("IsOwner", AdminService.isOwner(player))
+	end)
 
 	-- Turn session-banned players away if they rejoin this server.
 	local function check(player: Player)
@@ -475,6 +562,7 @@ function AdminService.start()
 		end)
 		if ok and typeof(id) == "number" then
 			ownerIds[id] = true
+			AdminService.markOwners()
 		else
 			warn(
 				`[SwordArena] could not look up owner "{ADMIN.OWNER_USERNAME}"; matching by name instead`

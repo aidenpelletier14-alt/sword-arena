@@ -36,9 +36,13 @@ local PLAZA_HALF = ARENA.PLAZA_SIZE / 2
 local PLAZA_BASE_TOP = FLOOR_TOP + 0.8
 local TILE_THICKNESS = 0.4
 local PLAZA_TOP = PLAZA_BASE_TOP + TILE_THICKNESS
--- Roblox stands a new character on a SpawnLocation's top face, so with the pad
--- solid and sitting on the tiles you appear on your feet -- no drop.
-local PAD_HEIGHT = 1
+-- The spawn is a three-step marble dais in the middle of the plaza.
+local DAIS_STEP = 0.5
+local DAIS_TOP = PLAZA_TOP + DAIS_STEP * 3
+-- Roblox stands a new character on a SpawnLocation's top face. The pad is a
+-- thin invisible sheet lying on the dais, so you appear on your feet on the
+-- marble -- no drop.
+local PAD_HEIGHT = 0.2
 
 -- The palette. Everything below draws from these.
 local SNOW = Color3.fromRGB(244, 247, 252)
@@ -49,6 +53,8 @@ local PINE = Color3.fromRGB(38, 98, 60)
 local PINE_LIGHT = Color3.fromRGB(52, 120, 74)
 local BARK = Color3.fromRGB(88, 58, 38)
 local GOLD = Color3.fromRGB(255, 200, 70)
+local IRON = Color3.fromRGB(34, 34, 40)
+local WARM_LIGHT = Color3.fromRGB(255, 196, 128)
 local BULBS = {
 	Color3.fromRGB(232, 52, 52),
 	Color3.fromRGB(255, 196, 60),
@@ -135,8 +141,102 @@ local function around(radius: number, index: number, count: number): Vector3
 	return floorAt(math.cos(angle) * radius, math.sin(angle) * radius)
 end
 
--- A vertical pole in alternating red and white bands, which is most of what
--- makes something read as candy.
+-- A frame whose X axis runs from `from` to `to`, centred between them.
+--
+-- Built from axes directly rather than with CFrame.lookAt: for an upright
+-- line -- every post, trunk and pole -- the look direction is parallel to
+-- lookAt's default up vector, which is a degenerate case.
+local function alongLine(from: Vector3, to: Vector3): CFrame
+	local direction = (to - from).Unit
+	local helper = if math.abs(direction.Y) > 0.99
+		then Vector3.new(1, 0, 0)
+		else Vector3.new(0, 1, 0)
+	return CFrame.fromMatrix((from + to) / 2, direction, direction:Cross(helper).Unit)
+end
+
+-- A round bar from `from` to `to`. A cylinder's axis is its local X.
+local function rod(
+	name: string,
+	from: Vector3,
+	to: Vector3,
+	diameter: number,
+	color: Color3,
+	material: Enum.Material,
+	parent: Instance
+): Part
+	local part = makePart(
+		name,
+		Vector3.new((to - from).Magnitude, diameter, diameter),
+		alongLine(from, to),
+		color,
+		material,
+		parent
+	)
+	part.Shape = Enum.PartType.Cylinder
+	return part
+end
+
+-- An upright round post standing on `base`.
+local function post(
+	name: string,
+	base: Vector3,
+	height: number,
+	diameter: number,
+	color: Color3,
+	material: Enum.Material,
+	parent: Instance
+): Part
+	return rod(name, base, base + Vector3.new(0, height, 0), diameter, color, material, parent)
+end
+
+-- A faceted cone: `sides` WedgeParts round an upright axis. A wedge is full
+-- height at its back (+Z) and comes to an edge at its front (-Z); each one has
+-- its back on the axis and its front on the rim, so together they rise to a
+-- peak. Each sits a hair higher than the last, so their bottom faces never
+-- share a plane and flicker.
+local function cone(
+	name: string,
+	base: Vector3,
+	radius: number,
+	height: number,
+	sides: number,
+	turn: number,
+	color: Color3,
+	material: Enum.Material,
+	parent: Instance
+)
+	local width = 2 * radius * math.tan(math.pi / sides) + 0.04
+	for side = 1, sides do
+		local angle = turn + (side - 0.5) / sides * math.pi * 2
+		local out = Vector3.new(math.cos(angle), 0, math.sin(angle))
+		local center = base + out * (radius / 2) + Vector3.new(0, height / 2 + side * 0.004, 0)
+		local wedge = Instance.new("WedgePart")
+		wedge.Name = name
+		wedge.Size = Vector3.new(width, height, radius)
+		wedge.CFrame = CFrame.lookAt(center, center + out)
+		wedge.Color = color
+		wedge.Material = material
+		wedge.Anchored = true
+		wedge.CanCollide = false
+		wedge.TopSurface = Enum.SurfaceType.Smooth
+		wedge.BottomSurface = Enum.SurfaceType.Smooth
+		wedge.Parent = parent
+	end
+end
+
+-- A lump of snow: a flattened sphere.
+local function snowClump(position: Vector3, size: Vector3, parent: Instance)
+	local clump =
+		makePart("SnowClump", size, CFrame.new(position), SNOW, Enum.Material.Snow, parent)
+	clump.CanCollide = false
+	local shape = Instance.new("SpecialMesh")
+	shape.MeshType = Enum.MeshType.Sphere
+	shape.Parent = clump
+end
+
+-- A round post in red and white. The stripes are short wider rings, each
+-- tilted and turned a little further round than the last, so they read as a
+-- spiral running up the pole.
 local function candyPole(
 	name: string,
 	base: Vector3,
@@ -144,27 +244,25 @@ local function candyPole(
 	width: number,
 	parent: Instance
 )
-	makePart(
-		name,
-		Vector3.new(width, height, width),
-		CFrame.new(base + Vector3.new(0, height / 2, 0)),
-		SNOW,
-		Enum.Material.SmoothPlastic,
-		parent
-	)
+	local pole = post(name, base, height, width, SNOW, Enum.Material.SmoothPlastic, parent)
+	pole.Reflectance = 0.06
 
-	local bands = math.floor(height / 1.6)
-	for band = 1, bands, 2 do
+	local pitch = width * 1.7
+	local stripes = math.floor(height / pitch)
+	for index = 0, stripes - 1 do
+		local y = (index + 0.55) * pitch
 		local stripe = makePart(
-			`{name}Stripe{band}`,
-			Vector3.new(width + 0.12, 0.8, width + 0.12),
-			-- A slight tilt on each stripe suggests the spiral.
-			CFrame.new(base + Vector3.new(0, band * 1.6 - 0.4, 0))
-				* CFrame.Angles(0, 0, math.rad(14)),
+			`{name}Stripe{index}`,
+			Vector3.new(width * 0.46, width * 1.07, width * 1.07),
+			CFrame.new(base + Vector3.new(0, y, 0))
+				* CFrame.Angles(0, index * 0.95, 0)
+				* CFrame.Angles(0, 0, math.rad(62)),
 			CANDY_RED,
 			Enum.Material.SmoothPlastic,
 			parent
 		)
+		stripe.Shape = Enum.PartType.Cylinder
+		stripe.Reflectance = 0.06
 		stripe.CanCollide = false
 	end
 end
@@ -235,125 +333,103 @@ end
 -- Trees, presents, candy canes
 --------------------------------------------------------------------------------
 
--- A low-poly pine. Roblox has no cone, so each tier is two square slabs, one
--- turned 45 degrees, which makes an octagon -- the faceted look Roblox
--- Christmas maps use. Each tier carries its own cap of snow.
 -- Where each pine stands and how wide it is, so zones can keep clear of them.
 local pines: { { position: Vector3, radius: number } } = {}
 
--- A low-poly pine. Roblox has no cone, so each tier is two square slabs, one
--- turned 45 degrees, which makes an octagon -- the faceted look Roblox
--- Christmas maps use. Each tier carries its own cap of snow.
---
--- No two faces may share a plane, or they flicker against each other
--- (z-fighting): the turned slab is a little shorter than the square one, and
--- each snow cap is a different width from the tier that sits on it. Only the
+-- A pine: a round trunk and four faceted cones, each tier overlapping the one
+-- below so no trunk shows between them, with lumps of snow on the branch
+-- tips. `decorated` adds baubles and fairy lights, for the plaza tree. Only the
 -- trunk is solid, so nobody snags on the branches.
-local function buildPine(base: Vector3, scale: number, ornaments: boolean, folder: Instance)
-	local trunkHeight = 4 * scale
-	makePart(
-		"PineTrunk",
-		Vector3.new(1.4 * scale, trunkHeight, 1.4 * scale),
-		CFrame.new(base + Vector3.new(0, trunkHeight / 2, 0)),
-		BARK,
-		Enum.Material.Wood,
-		folder
-	)
+local function buildPine(base: Vector3, scale: number, decorated: boolean, folder: Instance)
+	local trunkHeight = 3.2 * scale
+	post("PineTrunk", base, trunkHeight + 1, 1.3 * scale, BARK, Enum.Material.Wood, folder)
 
-	local tiers = { { 10, 3.2 }, { 7.6, 3 }, { 5.4, 2.8 }, { 3.2, 2.6 } }
-	local y = trunkHeight * 0.75
+	-- Radius and height of each tier.
+	local tiers = { { 5.4, 4.4 }, { 4.3, 4 }, { 3.2, 3.6 }, { 2.1, 3.2 } }
+	local y = trunkHeight * 0.7
+	local sides = 8
 
 	for index, tier in tiers do
-		local width, height = tier[1] * scale, tier[2] * scale
-		local center = base + Vector3.new(0, y + height / 2, 0)
-
-		local square = makePart(
-			`PineTier{index}`,
-			Vector3.new(width, height, width),
-			CFrame.new(center),
-			PINE,
+		local radius, height = tier[1] * scale, tier[2] * scale
+		local tierBase = base + Vector3.new(0, y, 0)
+		-- Alternate tiers turned half a facet, so the edges do not line up
+		-- into one long ridge down the tree.
+		local turn = if index % 2 == 0 then math.pi / sides else 0
+		cone(
+			`PineWedge{index}`,
+			tierBase,
+			radius,
+			height,
+			sides,
+			turn,
+			if index % 2 == 0 then PINE_LIGHT else PINE,
 			Enum.Material.SmoothPlastic,
 			folder
 		)
-		square.CanCollide = false
 
-		local turned = makePart(
-			`PineTier{index}Turned`,
-			Vector3.new(width * 0.98, height * 0.92, width * 0.98),
-			CFrame.new(center) * CFrame.Angles(0, math.rad(45), 0),
-			PINE_LIGHT,
-			Enum.Material.SmoothPlastic,
-			folder
-		)
-		turned.CanCollide = false
-
-		-- Two caps, different widths and thicknesses, neither matching the
-		-- next tier up.
-		for turn = 0, 1 do
-			local snow = makePart(
-				`PineSnow{index}`,
-				Vector3.new(
-					width * (0.88 - turn * 0.05),
-					(0.46 - turn * 0.06) * scale,
-					width * (0.88 - turn * 0.05)
-				),
-				CFrame.new(center + Vector3.new(0, height / 2 + (0.2 - turn * 0.04) * scale, 0))
-					* CFrame.Angles(0, turn * math.rad(45), 0),
-				SNOW,
-				Enum.Material.Snow,
+		-- Snow on three of the branch tips, at the cone's corners.
+		for clump = 1, 3 do
+			local angle = turn + (clump * 3) / sides * math.pi * 2
+			local reach = radius / math.cos(math.pi / sides) * 0.96
+			snowClump(
+				tierBase
+					+ Vector3.new(math.cos(angle) * reach, 0.3 * scale, math.sin(angle) * reach),
+				Vector3.new(1.6, 0.7, 1.6) * scale,
 				folder
 			)
-			snow.CanCollide = false
 		end
 
-		if ornaments then
-			for corner = 1, 4 do
-				local angle = corner / 4 * math.pi * 2 + index * 0.6
-				local spot = center
-					+ Vector3.new(
-						math.cos(angle) * width * 0.56,
-						-height * 0.3,
-						math.sin(angle) * width * 0.56
-					)
-				local bauble = makeBall(
+		if decorated then
+			-- Baubles sit just proud of the cone's surface, partway up.
+			for bauble = 1, 4 do
+				local angle = turn + (bauble * 2 - 1 + index) / sides * math.pi * 2
+				local up = 0.3 + (bauble % 2) * 0.15
+				local reach = radius * (1 - up) + 0.35 * scale
+				local spot = tierBase
+					+ Vector3.new(math.cos(angle) * reach, height * up, math.sin(angle) * reach)
+				local ball = makeBall(
 					"Bauble",
-					0.9 * scale,
+					0.8 * scale,
 					spot,
-					BULBS[((corner + index) % #BULBS) + 1],
+					BULBS[((bauble + index) % #BULBS) + 1],
 					Enum.Material.Neon,
 					folder
 				)
-				bauble.CanCollide = false
+				ball.CanCollide = false
 			end
 		end
 
-		-- Tiers overlap so no gap of trunk shows between them.
-		y += height * 0.72
+		y += height * 0.58
 	end
 
-	-- Star: two thin bars crossed in a vertical plane, round a ball.
-	local top = base + Vector3.new(0, y + 1.6 * scale, 0)
-	for _, tilt in { 45, -45 } do
-		local ray = makePart(
-			"StarRay",
-			Vector3.new(0.35 * scale, 2.4 * scale, 0.3 * scale),
-			CFrame.new(top) * CFrame.Angles(0, 0, math.rad(tilt)),
-			GOLD,
-			Enum.Material.Neon,
-			folder
-		)
-		ray.CanCollide = false
+	-- Star: four crossed rays in two planes round a ball, so it reads from
+	-- every side.
+	local top = base + Vector3.new(0, y + tiers[#tiers][2] * scale * 0.42 + 0.9 * scale, 0)
+	for _, plane in { 0, math.rad(90) } do
+		for _, tilt in { 45, -45 } do
+			local ray = makePart(
+				"StarRay",
+				Vector3.new(0.3 * scale, 2 * scale, 0.3 * scale),
+				CFrame.new(top) * CFrame.Angles(0, plane, 0) * CFrame.Angles(0, 0, math.rad(tilt)),
+				GOLD,
+				Enum.Material.Neon,
+				folder
+			)
+			ray.CanCollide = false
+		end
 	end
-	local heart = makeBall("Star", 1.1 * scale, top, GOLD, Enum.Material.Neon, folder)
+	local heart = makeBall("Star", 0.9 * scale, top, GOLD, Enum.Material.Neon, folder)
 	heart.CanCollide = false
 
-	local shine = Instance.new("PointLight")
-	shine.Color = GOLD
-	shine.Brightness = 2
-	shine.Range = 18 * scale
-	shine.Parent = heart
+	if decorated then
+		local shine = Instance.new("PointLight")
+		shine.Color = GOLD
+		shine.Brightness = 2
+		shine.Range = 16 * scale
+		shine.Parent = heart
+	end
 
-	table.insert(pines, { position = base, radius = 5 * scale })
+	table.insert(pines, { position = base, radius = 5.4 * scale })
 end
 
 local function buildPresent(
@@ -393,44 +469,94 @@ local function buildPresent(
 	end
 end
 
+-- A candy cane: a round striped pole with a smooth hook. The hook is a chain
+-- of short round segments with a ball at every joint, which hides the seams
+-- where the segments turn. A green bow sits where the hook begins.
 local function buildCandyCane(base: Vector3, facing: number, folder: Instance)
 	local height = 11
-	candyPole("CandyCane", base, height, 1.1, folder)
+	local width = 1.15
+	candyPole("CandyCane", base, height, width, folder)
 
-	-- The hook: a short chain of bars curving over and down.
 	local top = base + Vector3.new(0, height, 0)
-	local hook = CFrame.new(top) * CFrame.Angles(0, facing, 0)
-	local radius = 1.3
-	for step = 1, 4 do
-		local a0 = (step - 1) / 4 * math.pi
-		local a1 = step / 4 * math.pi
-		local p0 = hook * Vector3.new(radius - math.cos(a0) * radius, math.sin(a0) * radius, 0)
-		local p1 = hook * Vector3.new(radius - math.cos(a1) * radius, math.sin(a1) * radius, 0)
-		local bend = makePart(
+	local frame = CFrame.new(top) * CFrame.Angles(0, facing, 0)
+	local bend = 1.5
+	local steps = 7
+
+	local points: { Vector3 } = {}
+	for step = 0, steps do
+		local angle = step / steps * math.pi
+		table.insert(
+			points,
+			(frame * CFrame.new(bend - math.cos(angle) * bend, math.sin(angle) * bend, 0)).Position
+		)
+	end
+	-- A short tail hanging down from the end of the curl.
+	table.insert(points, (frame * CFrame.new(bend * 2, -bend * 0.5, 0)).Position)
+
+	for index = 1, #points - 1 do
+		local color = if index % 2 == 0 then CANDY_RED else SNOW
+		local segment = rod(
 			"CandyHook",
-			Vector3.new(1.1, 1.1, (p1 - p0).Magnitude + 0.3),
-			CFrame.lookAt((p0 + p1) / 2, p1),
-			if step % 2 == 0 then CANDY_RED else SNOW,
+			points[index],
+			points[index + 1],
+			width,
+			color,
 			Enum.Material.SmoothPlastic,
 			folder
 		)
-		bend.CanCollide = false
+		segment.Reflectance = 0.06
+		segment.CanCollide = false
+		local joint = makeBall(
+			"CandyJoint",
+			width,
+			points[index + 1],
+			color,
+			Enum.Material.SmoothPlastic,
+			folder
+		)
+		joint.Reflectance = 0.06
+		joint.CanCollide = false
+	end
+
+	-- The bow.
+	local knot = (frame * CFrame.new(0, -0.5, 0)).Position
+	local green = Color3.fromRGB(40, 132, 70)
+	makeBall(
+		"CaneKnot",
+		0.6,
+		knot + (frame.LookVector * -0.55),
+		green,
+		Enum.Material.SmoothPlastic,
+		folder
+	).CanCollide =
+		false
+	for _, side in { -1, 1 } do
+		local loop = makePart(
+			"CaneBow",
+			Vector3.new(0.9, 0.55, 0.3),
+			frame * CFrame.new(side * 0.55, -0.45, 0.6) * CFrame.Angles(0, 0, math.rad(side * 28)),
+			green,
+			Enum.Material.SmoothPlastic,
+			folder
+		)
+		loop.CanCollide = false
 	end
 end
 
 local function buildDecorations(folder: Folder)
 	-- A ring of pines just inside the wall, out of the fighting lanes.
-	local pines = 14
-	for index = 1, pines do
-		local spot = around(ARENA.RADIUS * 0.86, index, pines)
-		buildPine(spot, 1.2 + (index % 3) * 0.22, false, folder)
+	local count = 12
+	for index = 1, count do
+		local spot = around(ARENA.RADIUS * 0.86, index, count)
+		buildPine(spot, 1.15 + (index % 3) * 0.2, false, folder)
 	end
 
-	-- Candy canes in a looser ring, between the pines and the plaza.
+	-- Candy canes in a looser ring, between the pines and the plaza, each with
+	-- its hook turned to face the middle.
 	local canes = 8
 	for index = 1, canes do
 		local spot = around(ARENA.RADIUS * 0.6, index + 0.5, canes)
-		local facing = math.atan2(spot.X - CENTER.X, spot.Z - CENTER.Z)
+		local facing = math.atan2(spot.X - CENTER.X, spot.Z - CENTER.Z) + math.pi / 2
 		buildCandyCane(spot, facing, folder)
 	end
 end
@@ -509,6 +635,334 @@ local function buildGate(center: Vector3, facing: number, folder: Instance)
 	end
 end
 
+-- A Victorian street lamp: iron post, glass lantern with a warm glow, a small
+-- pointed cap, and a red bow.
+local function buildLamp(base: Vector3, folder: Instance): Vector3
+	local height = 9
+	post("LampFoot", base, 0.6, 1.1, IRON, Enum.Material.Metal, folder)
+	post("LampPost", base, height, 0.42, IRON, Enum.Material.Metal, folder)
+
+	local head = base + Vector3.new(0, height + 0.9, 0)
+	local glass = makePart(
+		"LampGlass",
+		Vector3.new(1.3, 1.6, 1.3),
+		CFrame.new(head),
+		Color3.fromRGB(255, 236, 200),
+		Enum.Material.Glass,
+		folder
+	)
+	glass.Transparency = 0.45
+	glass.CanCollide = false
+
+	local flame = makePart(
+		"LampFlame",
+		Vector3.new(0.55, 0.8, 0.55),
+		CFrame.new(head),
+		WARM_LIGHT,
+		Enum.Material.Neon,
+		folder
+	)
+	flame.CanCollide = false
+
+	local light = Instance.new("PointLight")
+	light.Color = WARM_LIGHT
+	light.Brightness = 1.8
+	light.Range = 24
+	light.Shadows = false
+	light.Parent = flame
+
+	cone(
+		"LampCap",
+		head + Vector3.new(0, 0.8, 0),
+		1,
+		0.9,
+		4,
+		math.pi / 4,
+		IRON,
+		Enum.Material.Metal,
+		folder
+	)
+	snowClump(head + Vector3.new(0, 1.55, 0), Vector3.new(1.2, 0.4, 1.2), folder)
+
+	for _, side in { -1, 1 } do
+		local loop = makePart(
+			"LampBow",
+			Vector3.new(0.7, 0.45, 0.25),
+			CFrame.new(base + Vector3.new(0, height - 1.2, 0))
+				* CFrame.new(side * 0.38, 0, -0.3)
+				* CFrame.Angles(0, 0, math.rad(side * 28)),
+			CANDY_RED,
+			Enum.Material.SmoothPlastic,
+			folder
+		)
+		loop.CanCollide = false
+	end
+
+	-- Where garlands hang from.
+	return base + Vector3.new(0, height - 0.4, 0)
+end
+
+-- A string of fairy lights on a green rope, sagging between two points.
+local function buildGarland(from: Vector3, to: Vector3, sag: number, folder: Instance)
+	local bulbs = 8
+	local points: { Vector3 } = {}
+	for step = 0, bulbs + 1 do
+		local t = step / (bulbs + 1)
+		table.insert(points, from:Lerp(to, t) - Vector3.new(0, sag * 4 * t * (1 - t), 0))
+	end
+	for index = 1, #points - 1 do
+		local rope = rod(
+			"GarlandRope",
+			points[index],
+			points[index + 1],
+			0.2,
+			PINE,
+			Enum.Material.SmoothPlastic,
+			folder
+		)
+		rope.CanCollide = false
+	end
+	for index = 2, #points - 1 do
+		local bulb = makeBall(
+			"GarlandBulb",
+			0.45,
+			points[index] - Vector3.new(0, 0.25, 0),
+			BULBS[(index % #BULBS) + 1],
+			Enum.Material.Neon,
+			folder
+		)
+		bulb.CanCollide = false
+	end
+end
+
+-- A wooden market stall over the sword pads: posts, an A-frame roof with snow
+-- on it, a sign, and lights along the front.
+local function buildStall(folder: Instance)
+	local back, front = CENTER.Z - PLAZA_HALF + 2.5, CENTER.Z - PLAZA_HALF + 15.5
+	local halfWidth = 28
+	local eave, ridge = 13, 15.6
+
+	for _, x in { -halfWidth, halfWidth } do
+		for _, z in { back, front } do
+			post(
+				"StallPost",
+				Vector3.new(CENTER.X + x, PLAZA_TOP, z),
+				eave,
+				0.8,
+				BARK,
+				Enum.Material.Wood,
+				folder
+			)
+		end
+	end
+
+	local middle = (back + front) / 2
+	local ridgeLine = Vector3.new(CENTER.X, PLAZA_TOP + ridge, middle)
+	for _, edgeZ in { back - 1.2, front + 1.2 } do
+		local edge = Vector3.new(CENTER.X, PLAZA_TOP + eave - 0.4, edgeZ)
+		local slope = edge - ridgeLine
+		local mid = (edge + ridgeLine) / 2
+		local plank = makePart(
+			"StallRoof",
+			Vector3.new(halfWidth * 2 + 3, 0.5, slope.Magnitude),
+			CFrame.lookAt(mid, edge),
+			Color3.fromRGB(122, 44, 38),
+			Enum.Material.WoodPlanks,
+			folder
+		)
+		plank.CanCollide = false
+		local snow = makePart(
+			"StallSnow",
+			Vector3.new(halfWidth * 2 + 2.4, 0.45, slope.Magnitude - 0.5),
+			CFrame.lookAt(mid, edge) * CFrame.new(0, 0.45, 0),
+			SNOW,
+			Enum.Material.Snow,
+			folder
+		)
+		snow.CanCollide = false
+	end
+	-- The ridge beam along the top of the roof.
+	local beam = rod(
+		"StallRidge",
+		Vector3.new(CENTER.X - halfWidth - 1.5, PLAZA_TOP + ridge + 0.1, middle),
+		Vector3.new(CENTER.X + halfWidth + 1.5, PLAZA_TOP + ridge + 0.1, middle),
+		0.7,
+		BARK,
+		Enum.Material.Wood,
+		folder
+	)
+	beam.CanCollide = false
+
+	-- The sign along the front.
+	local board = makePart(
+		"StallSign",
+		Vector3.new(16, 2.6, 0.4),
+		CFrame.new(CENTER.X, PLAZA_TOP + eave + 0.4, front + 1.3),
+		CREAM,
+		Enum.Material.WoodPlanks,
+		folder
+	)
+	board.CanCollide = false
+	local surface = Instance.new("SurfaceGui")
+	surface.Face = Enum.NormalId.Back
+	surface.CanvasSize = Vector2.new(560, 92)
+	surface.LightInfluence = 0
+	surface.Parent = board
+	local title = Instance.new("TextLabel")
+	title.BackgroundTransparency = 1
+	title.Size = UDim2.fromScale(1, 1)
+	title.Font = Enum.Font.FredokaOne
+	title.TextScaled = true
+	title.TextColor3 = DEEP_RED
+	title.Text = "⚔ SWORDS ⚔"
+	title.Parent = surface
+
+	-- Lights strung along the front eave.
+	buildGarland(
+		Vector3.new(CENTER.X - halfWidth, PLAZA_TOP + eave - 0.3, front + 0.5),
+		Vector3.new(CENTER.X + halfWidth, PLAZA_TOP + eave - 0.3, front + 0.5),
+		1.2,
+		folder
+	)
+end
+
+-- A park bench: wooden slats on iron legs.
+local function buildBench(base: Vector3, facing: number, folder: Instance)
+	local frame = CFrame.new(base) * CFrame.Angles(0, facing, 0)
+	for _, side in { -2.1, 2.1 } do
+		makePart(
+			"BenchLeg",
+			Vector3.new(0.3, 1.6, 1.4),
+			frame * CFrame.new(side, 0.8, 0),
+			IRON,
+			Enum.Material.Metal,
+			folder
+		)
+	end
+	makePart(
+		"BenchSeat",
+		Vector3.new(5, 0.3, 1.5),
+		frame * CFrame.new(0, 1.65, 0),
+		BARK,
+		Enum.Material.WoodPlanks,
+		folder
+	)
+	local back = makePart(
+		"BenchBack",
+		Vector3.new(5, 1.1, 0.25),
+		frame * CFrame.new(0, 2.5, 0.65) * CFrame.Angles(math.rad(-12), 0, 0),
+		BARK,
+		Enum.Material.WoodPlanks,
+		folder
+	)
+	back.CanCollide = false
+	snowClump((frame * CFrame.new(1.2, 1.85, 0)).Position, Vector3.new(1.8, 0.3, 1.1), folder)
+end
+
+-- A snowman: three balls of snow, coal eyes and buttons, a carrot nose, a top
+-- hat, a scarf, and stick arms.
+local function buildSnowman(base: Vector3, facing: number, folder: Instance)
+	local frame = CFrame.new(base) * CFrame.Angles(0, facing, 0)
+	local coal = Color3.fromRGB(28, 28, 32)
+	local sizes = { 4.4, 3.3, 2.4 }
+	local y = 0
+	local centers: { number } = {}
+	for index, size in sizes do
+		y += size * (if index == 1 then 0.5 else 0.42)
+		table.insert(centers, y)
+		makeBall(
+			"SnowmanBall",
+			size,
+			(frame * CFrame.new(0, y, 0)).Position,
+			SNOW,
+			Enum.Material.Snow,
+			folder
+		)
+		y += size * 0.42
+	end
+
+	local headY = centers[3]
+	for _, side in { -0.42, 0.42 } do
+		makeBall(
+			"SnowmanEye",
+			0.32,
+			(frame * CFrame.new(side, headY + 0.3, -1.08)).Position,
+			coal,
+			Enum.Material.SmoothPlastic,
+			folder
+		).CanCollide =
+			false
+	end
+	local noseFrom = (frame * CFrame.new(0, headY, -1.1)).Position
+	local noseTo = (frame * CFrame.new(0, headY - 0.1, -2.1)).Position
+	rod(
+		"SnowmanNose",
+		noseFrom,
+		noseTo,
+		0.32,
+		Color3.fromRGB(240, 120, 30),
+		Enum.Material.SmoothPlastic,
+		folder
+	).CanCollide =
+		false
+
+	for button = 1, 3 do
+		local by = centers[2] + 0.7 - button * 0.55
+		makeBall(
+			"SnowmanButton",
+			0.3,
+			(frame * CFrame.new(0, by, -1.6 + math.abs(button - 2) * 0.08)).Position,
+			coal,
+			Enum.Material.SmoothPlastic,
+			folder
+		).CanCollide =
+			false
+	end
+
+	local hatBase = (frame * CFrame.new(0, headY + 1.05, 0)).Position
+	post("SnowmanBrim", hatBase, 0.18, 2.4, coal, Enum.Material.SmoothPlastic, folder).CanCollide =
+		false
+	post("SnowmanHat", hatBase, 1.5, 1.6, coal, Enum.Material.SmoothPlastic, folder).CanCollide =
+		false
+	post(
+		"SnowmanHatBand",
+		hatBase + Vector3.new(0, 0.2, 0),
+		0.3,
+		1.66,
+		CANDY_RED,
+		Enum.Material.SmoothPlastic,
+		folder
+	).CanCollide =
+		false
+
+	local neck = (frame * CFrame.new(0, centers[3] - 1, 0)).Position
+	post(
+		"SnowmanScarf",
+		neck - Vector3.new(0, 0.25, 0),
+		0.5,
+		2.5,
+		CANDY_RED,
+		Enum.Material.Fabric,
+		folder
+	).CanCollide =
+		false
+	local tail = makePart(
+		"SnowmanScarfTail",
+		Vector3.new(0.5, 1.4, 0.2),
+		frame * CFrame.new(0.6, centers[3] - 1.7, -1.15) * CFrame.Angles(0, 0, math.rad(12)),
+		CANDY_RED,
+		Enum.Material.Fabric,
+		folder
+	)
+	tail.CanCollide = false
+
+	for _, side in { -1, 1 } do
+		local shoulder = (frame * CFrame.new(side * 1.4, centers[2] + 0.3, 0)).Position
+		local hand = (frame * CFrame.new(side * 3, centers[2] + 1.3, 0)).Position
+		rod("SnowmanArm", shoulder, hand, 0.18, BARK, Enum.Material.Wood, folder).CanCollide = false
+	end
+end
+
 local function buildPlaza(folder: Folder)
 	local size = ARENA.PLAZA_SIZE
 	local tile = ARENA.PLAZA_TILE
@@ -518,47 +972,86 @@ local function buildPlaza(folder: Folder)
 		"PlazaDeck",
 		Vector3.new(size, PLAZA_BASE_TOP - FLOOR_TOP, size),
 		CFrame.new(CENTER.X, (FLOOR_TOP + PLAZA_BASE_TOP) / 2, CENTER.Z),
-		DEEP_RED,
-		Enum.Material.SmoothPlastic,
+		Color3.fromRGB(150, 140, 128),
+		Enum.Material.Slate,
 		folder
 	)
 
-	-- Checker floor in deep red and cream.
+	-- The floor: soft two-tone stone, ringed by a band of red brick.
 	for row = 0, count - 1 do
 		for column = 0, count - 1 do
 			local x = -PLAZA_HALF + (column + 0.5) * tile
 			local z = -PLAZA_HALF + (row + 0.5) * tile
+			local border = row == 0 or column == 0 or row == count - 1 or column == count - 1
 			makePart(
 				"PlazaTile",
 				Vector3.new(tile, TILE_THICKNESS, tile),
 				CFrame.new(CENTER.X + x, PLAZA_BASE_TOP + TILE_THICKNESS / 2, CENTER.Z + z),
-				if (row + column) % 2 == 0 then DEEP_RED else CREAM,
-				Enum.Material.SmoothPlastic,
+				if border
+					then Color3.fromRGB(156, 54, 46)
+					elseif (row + column) % 2 == 0 then Color3.fromRGB(230, 224, 212)
+					else Color3.fromRGB(204, 196, 184),
+				if border then Enum.Material.Brick else Enum.Material.SmoothPlastic,
 				folder
 			)
 		end
 	end
 
-	-- Candy-stripe curb around the edge: low enough to walk over, there to
-	-- mark the safe line.
-	local block = tile
-	local perSide = math.floor(size / block)
+	-- A gold line where the brick meets the stone.
+	local inner = PLAZA_HALF - tile
 	for side = 0, 3 do
 		local turn = side * math.pi / 2
-		for index = 0, perSide - 1 do
-			local along = -PLAZA_HALF + (index + 0.5) * block
-			local offset = CFrame.Angles(0, turn, 0) * Vector3.new(along, 0, PLAZA_HALF + 0.6)
-			local curb = makePart(
-				"Curb",
-				Vector3.new(block, 0.9, 1.2),
-				CFrame.new(Vector3.new(CENTER.X, PLAZA_TOP + 0.05, CENTER.Z) + offset)
-					* CFrame.Angles(0, turn, 0),
-				if index % 2 == 0 then CANDY_RED else SNOW,
-				Enum.Material.SmoothPlastic,
-				folder
-			)
-			curb.TopSurface = Enum.SurfaceType.Smooth
-		end
+		local offset = CFrame.Angles(0, turn, 0) * Vector3.new(0, 0, inner)
+		local line = makePart(
+			"PlazaInlay",
+			Vector3.new(inner * 2 + 0.4, 0.04, 0.4),
+			CFrame.new(Vector3.new(CENTER.X, PLAZA_TOP + 0.02, CENTER.Z) + offset)
+				* CFrame.Angles(0, turn, 0),
+			GOLD,
+			Enum.Material.SmoothPlastic,
+			folder
+		)
+		line.Reflectance = 0.2
+		line.CanCollide = false
+	end
+
+	-- A stone kerb round the outside, low enough to step over, with snow along
+	-- the top and drifts banked in the corners.
+	for side = 0, 3 do
+		local turn = side * math.pi / 2
+		local offset = CFrame.Angles(0, turn, 0) * Vector3.new(0, 0, PLAZA_HALF + 0.6)
+		local frame = CFrame.new(Vector3.new(CENTER.X, PLAZA_TOP + 0.05, CENTER.Z) + offset)
+			* CFrame.Angles(0, turn, 0)
+		makePart(
+			"Kerb",
+			Vector3.new(size + 2.4, 0.9, 1.2),
+			frame,
+			Color3.fromRGB(116, 120, 130),
+			Enum.Material.Slate,
+			folder
+		)
+		local snow = makePart(
+			"KerbSnow",
+			Vector3.new(size + 1.6, 0.3, 0.9),
+			frame * CFrame.new(0, 0.55, 0),
+			SNOW,
+			Enum.Material.Snow,
+			folder
+		)
+		snow.CanCollide = false
+	end
+	for _, corner in
+		{ Vector2.new(1, 1), Vector2.new(1, -1), Vector2.new(-1, 1), Vector2.new(-1, -1) }
+	do
+		snowClump(
+			Vector3.new(
+				CENTER.X + corner.X * (PLAZA_HALF + 1.5),
+				PLAZA_TOP + 0.2,
+				CENTER.Z + corner.Y * (PLAZA_HALF + 1.5)
+			),
+			Vector3.new(6, 2.4, 6),
+			folder
+		)
 	end
 
 	-- A gate in the middle of each side.
@@ -569,50 +1062,98 @@ local function buildPlaza(folder: Folder)
 		buildGate(spot, turn, folder)
 	end
 
-	-- The centrepiece: a big decorated tree in one corner with the presents
-	-- piled underneath it, where presents belong.
-	local treeSpot =
-		Vector3.new(CENTER.X + PLAZA_HALF * 0.58, PLAZA_TOP, CENTER.Z + PLAZA_HALF * 0.58)
-	buildPine(treeSpot, 2, true, folder)
+	-- The dais: three marble steps, a gold compass star on top.
+	local marble = Color3.fromRGB(240, 236, 228)
+	for step, radius in { 11, 9, 7 } do
+		local disc = makeDisc(
+			if step == 3 then "SpawnDaisTop" else `SpawnDais{step}`,
+			radius,
+			PLAZA_TOP + DAIS_STEP * (step - 0.5),
+			DAIS_STEP,
+			folder
+		)
+		disc.Color = if step == 2 then Color3.fromRGB(214, 206, 194) else marble
+		disc.Material = Enum.Material.Marble
+	end
+	for index, turn in { 0, math.rad(45) } do
+		local point = makePart(
+			"CompassStar",
+			Vector3.new(5.6, 0.06, 5.6),
+			CFrame.new(CENTER.X, DAIS_TOP + 0.03 + index * 0.01, CENTER.Z)
+				* CFrame.Angles(0, turn, 0),
+			GOLD,
+			Enum.Material.Neon,
+			folder
+		)
+		point.Transparency = 0.25
+		point.CanCollide = false
+	end
 
-	-- Named fields: a positional { Vector3, Vector3, Color3, Color3 } is typed by
-	-- its first element in Luau, and the colours then fail to convert.
+	-- The spawn itself: a thin invisible sheet lying on the dais.
+	local spawnLocation = Instance.new("SpawnLocation")
+	spawnLocation.Name = "ArenaSpawnLocation"
+	spawnLocation.Size = Vector3.new(8, PAD_HEIGHT, 8)
+	spawnLocation.CFrame = CFrame.new(CENTER.X, DAIS_TOP + PAD_HEIGHT / 2, CENTER.Z)
+	spawnLocation.Anchored = true
+	spawnLocation.CanCollide = true
+	spawnLocation.Transparency = 1
+	-- Duration 0 because spawn protection is handled by SwordService, which
+	-- also drops it when you attack. Neutral so it is not tied to a team.
+	spawnLocation.Duration = 0
+	spawnLocation.Neutral = true
+	spawnLocation.Parent = folder
+	arenaSpawn = spawnLocation
+
+	-- A ring of street lamps round the dais, with lights strung between them.
+	local lamps = 8
+	local tops: { Vector3 } = {}
+	for index = 1, lamps do
+		local angle = (index - 0.5) / lamps * math.pi * 2
+		local base =
+			Vector3.new(CENTER.X + math.cos(angle) * 22, PLAZA_TOP, CENTER.Z + math.sin(angle) * 22)
+		table.insert(tops, buildLamp(base, folder))
+	end
+	for index = 1, lamps do
+		buildGarland(tops[index], tops[index % lamps + 1], 1.4, folder)
+	end
+
+	buildStall(folder)
+
+	-- The tree, tucked into the far corner, with the presents under it on the
+	-- side facing the dais.
+	local treeSpot = Vector3.new(CENTER.X + PLAZA_HALF - 9, PLAZA_TOP, CENTER.Z + PLAZA_HALF - 9)
+	buildPine(treeSpot, 1.3, true, folder)
+
 	local presents = {
 		{
-			offset = Vector3.new(-5, 0, 3),
-			size = Vector3.new(3, 2.4, 3),
+			offset = Vector3.new(-8.5, 0, -1.5),
+			size = Vector3.new(2.6, 2.2, 2.6),
 			color = CANDY_RED,
 			ribbon = GOLD,
 		},
 		{
-			offset = Vector3.new(-3, 0, 6),
-			size = Vector3.new(2.2, 1.8, 2.6),
+			offset = Vector3.new(-7.2, 0, -5),
+			size = Vector3.new(2, 1.6, 2.2),
 			color = Color3.fromRGB(46, 132, 76),
 			ribbon = SNOW,
 		},
 		{
-			offset = Vector3.new(3, 0, -5.5),
-			size = Vector3.new(3.4, 2, 2.4),
+			offset = Vector3.new(-3.5, 0, -7.8),
+			size = Vector3.new(2.8, 1.9, 2.2),
 			color = Color3.fromRGB(60, 100, 190),
 			ribbon = GOLD,
 		},
 		{
-			offset = Vector3.new(5.5, 0, -2.5),
-			size = Vector3.new(2.4, 2.8, 2.4),
+			offset = Vector3.new(-1, 0, -8.8),
+			size = Vector3.new(2, 2.4, 2),
 			color = GOLD,
 			ribbon = CANDY_RED,
 		},
 		{
-			offset = Vector3.new(-6.5, 0, -1),
-			size = Vector3.new(2, 1.6, 2),
+			offset = Vector3.new(-9.2, 0, 2.5),
+			size = Vector3.new(1.8, 1.4, 1.8),
 			color = SNOW,
 			ribbon = CANDY_RED,
-		},
-		{
-			offset = Vector3.new(1, 0, 6.5),
-			size = Vector3.new(2.6, 2.2, 2.6),
-			color = CANDY_RED,
-			ribbon = SNOW,
 		},
 	}
 	for index, present in presents do
@@ -626,49 +1167,20 @@ local function buildPlaza(folder: Folder)
 		)
 	end
 
-	-- The spawn pad: solid, sitting on the tiles, with a gold frame.
-	local spawnLocation = Instance.new("SpawnLocation")
-	spawnLocation.Name = "ArenaSpawnLocation"
-	spawnLocation.Size = Vector3.new(12, PAD_HEIGHT, 12)
-	spawnLocation.CFrame = CFrame.new(CENTER.X, PLAZA_TOP + PAD_HEIGHT / 2, CENTER.Z)
-	spawnLocation.Anchored = true
-	spawnLocation.CanCollide = true
-	spawnLocation.Color = CREAM
-	spawnLocation.Material = Enum.Material.Marble
-	spawnLocation.TopSurface = Enum.SurfaceType.Smooth
-	spawnLocation.BottomSurface = Enum.SurfaceType.Smooth
-	-- Duration 0 because spawn protection is handled by SwordService, which
-	-- also drops it when you attack. Neutral so it is not tied to a team.
-	spawnLocation.Duration = 0
-	spawnLocation.Neutral = true
-	spawnLocation.Parent = folder
+	buildSnowman(
+		Vector3.new(CENTER.X - PLAZA_HALF + 10, PLAZA_TOP, CENTER.Z + PLAZA_HALF - 10),
+		math.rad(-135),
+		folder
+	)
 
-	for _, edge in
-		{
-			{ Vector3.new(12.4, 0.3, 0.6), Vector3.new(0, 0, 5.9) },
-			{ Vector3.new(12.4, 0.3, 0.6), Vector3.new(0, 0, -5.9) },
-			{ Vector3.new(0.6, 0.3, 12.4), Vector3.new(5.9, 0, 0) },
-			{ Vector3.new(0.6, 0.3, 12.4), Vector3.new(-5.9, 0, 0) },
-		}
-	do
-		local frame = makePart(
-			"SpawnFrame",
-			edge[1],
-			CFrame.new(Vector3.new(CENTER.X, PLAZA_TOP + PAD_HEIGHT + 0.15, CENTER.Z) + edge[2]),
-			GOLD,
-			Enum.Material.Neon,
+	-- Two benches on the east side, facing the dais.
+	for _, z in { -15, 15 } do
+		buildBench(
+			Vector3.new(CENTER.X + PLAZA_HALF - 7, PLAZA_TOP, CENTER.Z + z),
+			math.rad(-90),
 			folder
 		)
-		frame.CanCollide = false
 	end
-
-	local glow = Instance.new("PointLight")
-	glow.Color = Color3.fromRGB(255, 220, 160)
-	glow.Brightness = 2
-	glow.Range = 22
-	glow.Parent = spawnLocation
-
-	arenaSpawn = spawnLocation
 end
 
 --------------------------------------------------------------------------------
@@ -968,7 +1480,7 @@ end
 -- studs above the feet.
 function ArenaService.spawnCFrame(): CFrame
 	local scatter = Vector3.new(math.random(-3, 3), 0, math.random(-3, 3))
-	return CFrame.new(Vector3.new(CENTER.X, PLAZA_TOP + PAD_HEIGHT + 3, CENTER.Z) + scatter)
+	return CFrame.new(Vector3.new(CENTER.X, DAIS_TOP + PAD_HEIGHT + 3, CENTER.Z) + scatter)
 end
 
 -- The sword pads, in a row along the back of the plaza, facing the spawn.

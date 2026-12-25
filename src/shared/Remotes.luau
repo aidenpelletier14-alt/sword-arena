@@ -32,6 +32,10 @@ local EVENTS: { [string]: boolean } = {
 	Notice = true,
 	-- server -> clients: somebody died.
 	KillFeed = true,
+	-- client -> server: a button pressed in the owner panel. The server checks
+	-- the sender is the owner and validates every argument; the panel itself
+	-- grants nothing.
+	AdminAction = true,
 }
 
 local Remotes = {}

@@ -2,8 +2,9 @@
 -- Time zones: glowing rings that appear on the snow for a while. Stand inside
 -- one and the time you earn is multiplied.
 --
---   Gold  2x  around the candy canes  25% a roll, up to 2, 60s each
---   Red   3x  out among the pines     15% a roll, 1 at a time, 30s
+--   Gold    2x  around the candy canes  25% a roll, up to 2, 60s each
+--   Red     3x  out among the pines     15% a roll, 1 at a time, 30s
+--   Purple  5x  anywhere on the snow    6.5% a roll, 1 at a time, 20s
 --
 -- (The numbers live in Config.ZONES.) A second zone of the same kind is aimed
 -- at the far side of the arena from the first, so two gold zones are always
@@ -47,6 +48,7 @@ end
 local WHERE: { [string]: string } = {
 	Gold = "by the candy canes",
 	Red = "out among the trees",
+	Purple = "somewhere on the snow",
 }
 
 --------------------------------------------------------------------------------

@@ -378,25 +378,87 @@ elseif runClient then
 		assert(moved, "the sword's grip never changed")
 	end)
 
-	step("the swing points the blade back, then forward and down", function()
+	step("both swings go straight: blade upright, then straight out in front", function()
 		-- The blade runs along the handle's -Z; the handle sits at
 		-- hand * grip^-1, so in the hand's frame the blade points along
 		-- grip^-1 applied to -Z. Hand: -Z forward, +Y up.
 		local function blade(grip)
 			return grip:Inverse():VectorToWorldSpace(roblox.Vector3.new(0, 0, -1))
 		end
-		local rest = blade(restGrip)
-		assert(rest.Y > 0.99, "blade is not upright at rest")
+		assert(blade(restGrip).Y > 0.99, "blade is not upright at rest")
 
-		local frames = swordController.SWINGS.Slash
-		local windup = blade(swordController.gripFor(restGrip, frames[1].aim, frames[1].roll))
-		local strike = blade(swordController.gripFor(restGrip, frames[2].aim, frames[2].roll))
-		print(`  info  wind-up blade {string.format("(%.2f, %.2f, %.2f)", windup.X, windup.Y, windup.Z)}  strike blade {string.format("(%.2f, %.2f, %.2f)", strike.X, strike.Y, strike.Z)}`)
-		assert(windup.Z > 0.5, "wind-up does not take the blade back")
-		assert(strike.Z < -0.5 and strike.Y < 0, "strike does not bring the blade forward and down")
+		for kind, frames in swordController.SWINGS do
+			for _, frame in frames do
+				assert(frame.roll == 0, `{kind} tilts sideways`)
+				local b = blade(swordController.gripFor(restGrip, frame.aim, frame.roll))
+				assert(math.abs(b.X) < 1e-3, `{kind} swings off to the side`)
+				assert(b.Z <= 1e-3, `{kind} swings back over the shoulder`)
+			end
+			local strike = blade(swordController.gripFor(restGrip, frames[1].aim, frames[1].roll))
+			print(`  info  {kind} strike blade {string.format("(%.2f, %.2f, %.2f)", strike.X, strike.Y, strike.Z)}`)
+			assert(strike.Z < -0.99, `{kind} does not point the blade straight out`)
+		end
 	end)
 
-	local playerGui = game:GetService("Players").LocalPlayer:FindFirstChild("PlayerGui")
+	-- The owner panel.
+	local ownerPanel
+	-- Lune has no default DisplayName; every real Roblox player has one.
+	localPlayer:SetAttribute("IsOwner", true)
+	localPlayer.Name = "Nickibadbae23"
+	pcall(function() (localPlayer :: any).DisplayName = "Jake" end)
+	local bob = Instance.new("Player")
+	bob.Name = "Bob"
+	pcall(function() (bob :: any).DisplayName = "Bob" end)
+	bob.Parent = game:GetService("Players")
+	bob:SetAttribute("IsOwner", false)
+
+	step("require and start OwnerPanelController", function()
+		ownerPanel = requireModule(controllers:FindFirstChild("OwnerPanelController"))
+		ownerPanel.init()
+		ownerPanel.start()
+	end)
+
+	local playerGui = localPlayer:FindFirstChild("PlayerGui")
+	step("the OWNER tab shows for the owner", function()
+		local tab = playerGui:FindFirstChild("OwnerPanel"):FindFirstChild("OwnerTab")
+		assert(tab.Visible, "OWNER tab hidden from the owner")
+	end)
+
+	local function adminActions()
+		local list = {}
+		for _, call in firedToServer do
+			if call.remote == "AdminAction" then table.insert(list, call.args) end
+		end
+		return list
+	end
+
+	step("the panel lists players; +TIME sends a give for that player", function()
+		ownerPanel.setOpen(true)
+		local listFrame = playerGui:FindFirstChild("OwnerPanel"):FindFirstChild("Panel"):FindFirstChild("Players")
+		local bobRow = listFrame:FindFirstChild("Row_Bob")
+		local ownRow = listFrame:FindFirstChild("Row_Nickibadbae23")
+		assert(bobRow and ownRow, "a player is missing from the list")
+		assert(ownRow:FindFirstChild("BanButton", true) == nil, "the owner's own row offers BAN")
+
+		bobRow:FindFirstChild("GiveButton", true).Activated:Fire()
+		local sent = adminActions()
+		local last = sent[#sent]
+		print(`  info  +TIME sent: {last[1]} {last[2]} {last[3]}`)
+		assert(last[1] == "give" and last[2] == "Bob" and last[3] == "1000", "wrong give action sent")
+	end)
+
+	step("BAN needs a second press before it is sent", function()
+		local listFrame = playerGui:FindFirstChild("OwnerPanel"):FindFirstChild("Panel"):FindFirstChild("Players")
+		local ban = listFrame:FindFirstChild("Row_Bob"):FindFirstChild("BanButton", true)
+		local before = #adminActions()
+		ban.Activated:Fire()
+		assert(#adminActions() == before, "BAN was sent on the first press")
+		assert(ban.Text == "SURE?", "BAN did not ask for confirmation")
+		ban.Activated:Fire()
+		local sent = adminActions()
+		assert(#sent == before + 1 and sent[#sent][1] == "ban", "BAN was not sent on the second press")
+	end)
+
 	local count = 0
 	for _, d in playerGui:GetDescendants() do count += 1 end
 	print(`  info  {count} GUI instances built`)
@@ -440,17 +502,41 @@ else
 	if arena then
 		local spawn = arena:FindFirstChild("ArenaSpawnLocation", true)
 		print(`  plaza SpawnLocation:        {spawn ~= nil}`)
-		local tile = arena:FindFirstChild("PlazaTile")
-		if spawn and tile then
-			local tileTop = tile.CFrame.Position.Y + tile.Size.Y / 2
+		local dais = arena:FindFirstChild("SpawnDaisTop")
+		if spawn and dais then
+			-- The dais is a cylinder mesh rolled onto its side, so its local X
+			-- is world vertical.
+			local daisTop = dais.CFrame.Position.Y + dais.Size.X / 2
 			local padBottom = spawn.CFrame.Position.Y - spawn.Size.Y / 2
-			local gap = math.abs(padBottom - tileTop)
-			print(`  pad sits on plaza (gap):    {string.format("%.3f", gap)} studs`)
+			local gap = math.abs(padBottom - daisTop)
+			print(`  pad sits on dais (gap):     {string.format("%.3f", gap)} studs`)
 			print(`  pad is solid:               {spawn.CanCollide}`)
 			if gap > 0.01 or not spawn.CanCollide then
 				failures += 1
 				print("  FAIL  spawn pad is not flush and solid -- players would drop onto it")
 			end
+		end
+
+		-- Every part must have a real position and orientation. A degenerate
+		-- CFrame.lookAt (say, a perfectly upright post) gives NaN, which is
+		-- invisible here and broken in game.
+		local broken, total = 0, 0
+		for _, part in arena:GetDescendants() do
+			if part:IsA("BasePart") then
+				total += 1
+				local cf = part.CFrame
+				for _, n in { cf.X, cf.Y, cf.Z, cf.RightVector.X, cf.UpVector.Y, cf.LookVector.Z } do
+					if n ~= n then
+						broken += 1
+						break
+					end
+				end
+			end
+		end
+		print(`  parts with NaN transforms:  {broken} of {total}`)
+		if broken > 0 then
+			failures += 1
+			print("  FAIL  some parts have NaN transforms")
 		end
 		local podiums = 0
 		for _, c in arena:GetChildren() do if c.Name:match("Podium$") then podiums += 1 end end
@@ -557,6 +643,18 @@ if not runClient and not runBoot and workspace:FindFirstChild("Arena") then
 		local apart = angleApart(golds[1].center, golds[2].center)
 		print(`  info  gold zones {math.floor(radiusOf(golds[1].center))} and {math.floor(radiusOf(golds[2].center))} studs out, {math.floor(apart)} degrees apart`)
 		assert(apart >= 134, "gold zones are not across the map from each other")
+	end)
+
+	step("purple 5X zone: anywhere on the snow, 20 seconds, one at a time", function()
+		assert(zones.spawnZone("Purple"), "purple zone refused")
+		local purple
+		for _, z in zones.list() do if z.id == "Purple" then purple = z end end
+		local r = radiusOf(purple.center)
+		print(`  info  purple zone {math.floor(r)} studs out, lasts {math.floor(purple.expires - os.clock() + 0.5)}s`)
+		assert(r >= 0.38 * R - 0.5 and r <= 0.9 * R + 0.5, "purple zone outside its band")
+		assert(math.abs((purple.expires - os.clock()) - 20) < 1, "purple zone does not last 20 seconds")
+		assert(zones.multiplierAt(purple.center) == 5, "standing in the purple zone is not 5x")
+		assert(zones.spawnZone("Purple") == nil, "a second purple zone was allowed")
 	end)
 
 	step("opposite-side rule holds every time (50 trials)", function()
@@ -672,6 +770,27 @@ if not runClient and not runBoot and workspace:FindFirstChild("Arena") then
 		assert(not kicked["Nickibadbae23"], "owner was kicked")
 	end)
 
+	step("owner flag is set on the owner's player for the panel", function()
+		admin.markOwners()
+		assert(owner:GetAttribute("IsOwner") == true, "owner not flagged")
+		assert(bob:GetAttribute("IsOwner") == false, "stranger flagged as owner")
+	end)
+	step("panel: owner's +TIME on Bob gives Bob 500", function()
+		local before = time.totalFor(bob)
+		local reply = admin.panelAction(owner, "give", "Bob", "500", "")
+		assert(time.totalFor(bob) - before == 500, `Bob got {time.totalFor(bob) - before}: {reply}`)
+	end)
+	step("panel: a stranger's button press is refused", function()
+		local before = time.totalFor(charlie)
+		admin.panelAction(bob, "give", "Charlie", "500", "")
+		assert(time.totalFor(charlie) == before, "a stranger gave time through the panel")
+	end)
+	step("panel: malformed requests are rejected outright", function()
+		assert(admin.panelAction(owner, "give", "Bob /ban x", "5", "") == nil, "a target with a command in it got through")
+		assert(admin.panelAction(owner, "delete_server", "Bob", "5", "") == nil, "an unknown action got through")
+		assert(admin.panelAction(owner, "give", "Bob", { 1 }, "") == nil, "a table value got through")
+	end)
+
 	step("name tag shows time and display name", function()
 		local tagService = systems.NametagService
 		tagService.attach(player, character)
@@ -742,29 +861,59 @@ if not runClient and not runBoot and workspace:FindFirstChild("Arena") then
 		assert(swingEffects() - before == 1, "the server accepted a made-up swing kind")
 	end)
 
-	step("pine tiers have no coplanar faces (no z-fighting)", function()
+	step("pines: cone wedges never share a bottom plane, and foliage is not solid", function()
+		local groups = {}
+		for _, part in arenaFolder():GetChildren() do
+			local tier = part.Name:match("^PineWedge(%d)$")
+			if tier then
+				assert(not part.CanCollide, "pine foliage is solid")
+				table.insert(groups, part)
+			end
+		end
+		assert(#groups % 8 == 0 and #groups > 0, `{#groups} wedges is not a whole number of 8-sided cones`)
+		-- Wedges are built eight at a time, one cone after another.
+		local worst = math.huge
+		for start = 1, #groups, 8 do
+			local bottoms = {}
+			for i = start, start + 7 do
+				local w = groups[i]
+				table.insert(bottoms, w.CFrame.Position.Y - w.Size.Y / 2)
+			end
+			table.sort(bottoms)
+			for i = 2, #bottoms do
+				worst = math.min(worst, bottoms[i] - bottoms[i - 1])
+			end
+		end
+		print(`  info  {#groups // 8} cones; smallest gap between wedge bottoms {string.format("%.4f", worst)} studs`)
+		assert(worst > 0.002, "two wedges in a cone share a bottom plane")
+	end)
+
+	step("the plaza tree is smaller and in the corner", function()
+		local Config = requireModule(Shared:FindFirstChild("Config"))
+		local half = Config.ARENA.PLAZA_SIZE / 2
+		local nearest
+		for _, part in arenaFolder():GetChildren() do
+			if part.Name == "PineTrunk" then
+				local p = part.CFrame.Position
+				local d = math.sqrt((p.X - (half - 9)) ^ 2 + (p.Z - (half - 9)) ^ 2)
+				if not nearest or d < nearest.d then nearest = { d = d, part = part } end
+			end
+		end
+		assert(nearest and nearest.d < 1, "no tree in the plaza corner")
+		print(`  info  plaza tree trunk {string.format("%.1f", nearest.part.Size.Y)} studs diameter {string.format("%.2f", nearest.part.Size.Y)}`)
+	end)
+
+	step("upright posts are really upright", function()
 		local checked = 0
 		for _, part in arenaFolder():GetChildren() do
-			if part.Name:match("^PineTier%dTurned$") then
-				local square = part.Parent:FindFirstChild(part.Name:gsub("Turned", ""))
-				-- Compare against the tier built just before it: same centre.
+			if part.Name == "LampPost" or part.Name == "StallPost" or part.Name == "CandyCane" or part.Name == "GatePost" then
+				-- A cylinder's axis is its local X.
+				assert(part.CFrame.RightVector.Y > 0.999, `{part.Name} is not upright`)
 				checked += 1
 			end
 		end
-		-- Every turned slab is shorter than a square one of the same tier.
-		local squares, turned = {}, {}
-		for _, part in arenaFolder():GetChildren() do
-			local tier = part.Name:match("^PineTier(%d)$")
-			if tier then squares[#squares + 1] = part end
-			local turnedTier = part.Name:match("^PineTier(%d)Turned$")
-			if turnedTier then turned[#turned + 1] = part end
-		end
-		assert(#squares == #turned and #squares > 0, "tier counts do not match")
-		for i = 1, #squares do
-			assert(math.abs(squares[i].Size.Y - turned[i].Size.Y) > 0.05, "a tier's two slabs are the same height")
-			assert(not squares[i].CanCollide and not turned[i].CanCollide, "pine foliage is solid")
-		end
-		print(`  info  {#squares} tiers checked`)
+		print(`  info  {checked} posts checked`)
+		assert(checked > 0, "no posts found")
 	end)
 
 	-- Which way each guard arm bends, measured in the sword's own frame,

@@ -339,11 +339,21 @@ local function buildShopToggle(gui: ScreenGui)
 	shopToggle = button
 end
 
+local shopListeners: { () -> () } = {}
+
+-- Lets another panel on the right edge close itself when the shop opens.
+function HudController.onShopOpened(listener: () -> ())
+	table.insert(shopListeners, listener)
+end
+
 function HudController.setShopOpen(open: boolean)
 	shopOpen = open
 	shopToggle.Visible = not open
 
 	if open then
+		for _, listener in shopListeners do
+			task.spawn(listener)
+		end
 		shopPanel.Visible = true
 		shopPanel.Position = SHOP_SHUT_POSITION
 		TweenService:Create(

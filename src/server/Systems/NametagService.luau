@@ -3,9 +3,9 @@
 -- name beneath it, and an OWNER badge for the owner. Roblox's own name display
 -- is switched off so the two do not stack.
 --
--- Built on the server and parented to the character's head, so every client
--- sees the same thing. The number is refreshed whenever TimeService reports a
--- change.
+-- Built on the server and parented to the character's head, so it replicates
+-- to every client: everyone in the server sees the same tag, owner badge
+-- included. The number is refreshed whenever TimeService reports a change.
 
 local Players = game:GetService("Players")
 
@@ -61,8 +61,8 @@ local function build(player: Player, character: Model)
 
 	local tag = Instance.new("BillboardGui")
 	tag.Name = "Nametag"
-	tag.Size = UDim2.fromScale(7, if isOwner then 2.6 else 2)
-	tag.StudsOffset = Vector3.new(0, if isOwner then 2.9 else 2.5, 0)
+	tag.Size = UDim2.fromScale(if isOwner then 8.5 else 7, if isOwner then 3.5 else 2)
+	tag.StudsOffset = Vector3.new(0, if isOwner then 3.3 else 2.5, 0)
 	tag.MaxDistance = 150
 	tag.LightInfluence = 0
 	tag.Adornee = head
@@ -75,24 +75,31 @@ local function build(player: Player, character: Model)
 	layout.Parent = tag
 
 	if isOwner then
+		-- The owner badge: big, a red-to-gold crown line with a dark outline,
+		-- so it reads from across the arena.
 		local badge = Instance.new("TextLabel")
 		badge.Name = "Owner"
 		badge.LayoutOrder = 0
 		badge.BackgroundTransparency = 1
-		badge.Size = UDim2.fromScale(1, 0.24)
+		badge.Size = UDim2.fromScale(1, 0.36)
 		badge.Font = Enum.Font.FredokaOne
 		badge.TextScaled = true
-		badge.TextColor3 = Color3.fromRGB(255, 70, 70)
-		badge.Text = "👑 OWNER"
+		badge.TextColor3 = Color3.new(1, 1, 1)
+		badge.Text = "👑 OWNER 👑"
 		badge.Parent = tag
-		outline(badge, 2)
+		outline(badge, 3)
+
+		local shine = Instance.new("UIGradient")
+		shine.Color = ColorSequence.new(Color3.fromRGB(255, 90, 80), Color3.fromRGB(255, 200, 70))
+		shine.Rotation = 90
+		shine.Parent = badge
 	end
 
 	local timeLabel = Instance.new("TextLabel")
 	timeLabel.Name = "Time"
 	timeLabel.LayoutOrder = 1
 	timeLabel.BackgroundTransparency = 1
-	timeLabel.Size = UDim2.fromScale(1, if isOwner then 0.44 else 0.56)
+	timeLabel.Size = UDim2.fromScale(1, if isOwner then 0.38 else 0.56)
 	timeLabel.Font = Enum.Font.FredokaOne
 	timeLabel.TextScaled = true
 	timeLabel.TextColor3 = Color3.new(1, 1, 1)
@@ -109,7 +116,7 @@ local function build(player: Player, character: Model)
 	nameLabel.Name = "DisplayName"
 	nameLabel.LayoutOrder = 2
 	nameLabel.BackgroundTransparency = 1
-	nameLabel.Size = UDim2.fromScale(1, if isOwner then 0.3 else 0.4)
+	nameLabel.Size = UDim2.fromScale(1, if isOwner then 0.26 else 0.4)
 	nameLabel.Font = Enum.Font.GothamBold
 	nameLabel.TextScaled = true
 	nameLabel.TextColor3 = Color3.fromRGB(245, 246, 250)

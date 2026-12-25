@@ -34,9 +34,13 @@ Solo works: there are no rounds and no minimum player count.
     minute each. A second gold zone always appears across the map from the
     first.
   - **Red — 3x.** 15% a roll, out among the pines, one at a time, 30 seconds.
+  - **Purple — 5x.** 6.5% a roll, anywhere on the open snow, one at a time,
+    20 seconds.
 - Click to **slash**, double-click for a **heavy strike** — more damage, longer
-  cooldown, and it hits where you stand. Every swing draws a trail through the
-  air; hits throw sparks and flash the target.
+  cooldown, and it hits where you stand. Both swing straight, like the classic
+  Roblox sword: the blade tips out in front of you and back, and the heavy
+  strike holds it there a moment. Every swing draws a trail through the air;
+  hits throw sparks and flash the target.
 - Everyone has a **name tag** with their time and display name. The two
   **leaderboards** on the west side of the plaza rank the server by time and
   by kills.
@@ -81,6 +85,7 @@ returns a table with `init` and/or `start`.
 | `server/Systems/StatsService` | Session-only leaderstats (Kills, Time) |
 | `client/Controllers/SwordController` | Mouse input, the swing animation and trail, hit sparks and camera kick |
 | `client/Controllers/HudController` | Time balance, zone status, sword shop, kill feed |
+| `client/Controllers/OwnerPanelController` | The OWNER tab and panel, shown only to the owner |
 
 Only `TimeService` can create or destroy time. `SwordService` asks it to spend
 and treats a `false` return as "the purchase did not happen", so there is one
@@ -115,6 +120,15 @@ Anyone else who types one is told no.
 | `/timeout <player> <length> [reason]` | Bans them for a while: `30s`, `10m`, `2h`, `1d` |
 | `/unban <username>` | Lifts a ban or timeout |
 
+The owner also gets an **OWNER** tab above the SWORDS tab. It lists everyone
+in the server with their time, and each row has **+TIME**, **SET**, **KICK**,
+**TIMEOUT** and **BAN** buttons, using the amount, length and reason typed at
+the top. **GIVE EVERYONE** and **UNBAN** sit beside them. BAN asks "SURE?"
+first. Owners' rows have no kick, timeout or ban buttons. The panel is only a
+convenience: each button sends the server an `AdminAction`, which runs the
+same command the owner could have typed — same owner check, same validation
+— and rejects anything malformed outright.
+
 `<players>` is a name or display name (the start of one is enough if no one
 else matches), several separated by commas (`bob,charlie`), or `me`, `all`,
 `others`. Amounts take `k`, `m`, `b`, `t`: `500`, `2.5k`, `1m`.
@@ -148,17 +162,27 @@ anything, and needs no uploaded assets.
   the lights run along the wall.
 - **The arena** has a 175-stud radius (350 across), a solid 15-stud ice wall
   with string lights along the top, and a glass roof springing from it. The
-  glass is solid, so there is no way out over the top. About 1,250 anchored
+  glass is solid, so there is no way out over the top. About 2,000 anchored
   parts in total.
-- **The plaza** is an 80-stud checker square with a candy-stripe curb, a
-  candy-cane gate on each side reading SAFE ZONE, a big decorated tree with
-  presents in one corner, the sword pads along the back and the leaderboards
-  on the west side.
-- **Pines** are stacked octagonal tiers — two square slabs per tier, one turned
-  45° — each with its own cap of snow. Roblox has no cone primitive. No two
-  faces share a plane, or they flicker against each other (z-fighting): the
-  turned slab is a touch shorter, and each snow cap is a different width from
-  the tier above it. Only the trunk is solid.
+- **The plaza** is an 80-stud square of soft two-tone stone ringed with red
+  brick and a gold inlay line, behind a stone kerb with snow along it. In the
+  middle, the spawn: a three-step marble dais with a gold compass star. Round
+  it, eight Victorian street lamps with warm light and fairy-light garlands
+  strung between them. Along the back, a wooden market stall with a snowy
+  A-frame roof over the sword pads. A candy-cane gate on each side reads SAFE
+  ZONE. The decorated tree sits in one corner with its presents, a snowman in
+  the opposite one, the leaderboards on the west side and benches on the east.
+- **Pines** are faceted cones: each tier is eight WedgeParts round the trunk,
+  backs on the axis and fronts on the rim, so they rise to a peak. Tiers
+  alternate by half a facet so the edges do not line up, and lumps of snow sit
+  on the branch tips. Each wedge sits a hair higher than the last, so no two
+  bottom faces share a plane and flicker. Only the trunk is solid.
+- **Candy canes** are round, with stripes tilted and turned a little further
+  round each time so they read as a spiral, a hook made of short round
+  segments with a ball at every joint to hide the seams, and a green bow.
+- **Upright posts** are built from explicit axes rather than `CFrame.lookAt`,
+  because a perfectly vertical look direction is parallel to lookAt's up
+  vector — a degenerate case.
 - **Swords** share one builder in `SwordService` and differ only in their
   numbers in `Config` and their guard style (`Crescent`, `Twisted`, `Cross`).
   The blade is a core plate with a WedgePart on each edge for the taper, a
@@ -166,7 +190,8 @@ anything, and needs no uploaded assets.
   The `Handle` is an invisible core inside the grip. To use a real model,
   replace it all with a `MeshPart` named `Handle`.
 - **The swing** moves the sword itself by animating `Tool.Grip` — the
-  sword's offset from the hand — which is how the classic Roblox sword did it.
+  sword's offset from the hand — which is how the classic Roblox sword did it,
+  and in one straight plane, as it did.
   It does not depend on the avatar's joints, so it works on R6, R15 and
   Roblox's newer joint system alike. Your own swing is drawn the moment you
   click, checked against the same cooldowns the server uses; everyone else's
@@ -221,14 +246,18 @@ lune run tools/smoke.luau smoke.rbxl boot
   instant and checks only one counts. It runs every owner command as the owner
   and as a stranger,
   builds a name tag and the leaderboards, gives a stand-in player a sword and
-  checks its trail, measures which way each guard bends, and checks no pine
-  tier has two faces in the same plane.
+  checks its trail, measures which way each guard bends, checks no cone wedge
+  shares a bottom plane with another, checks every post is truly upright, and
+  scans every part in the arena for a NaN transform. It drives the owner
+  panel's server side as the owner, as a stranger and with malformed input.
 - **client** builds the whole HUD, opens and closes the shop, and starts the
   sword controller. It then puts a sword in a stand-in player's hand, wires
   it up twice the way the Backpack and the character both do, clicks it, and
   checks exactly one swing reaches the server; that a quick second click is a
-  heavy strike; that the click moves the sword; and that the blade swings back
-  for the wind-up and forward and down for the strike.
+  heavy strike; that the click moves the sword; and that every swing stays in
+  one straight plane and points the blade straight out. It shows the owner the
+  OWNER tab, presses +TIME and checks what is sent, checks the owner's own row
+  has no BAN, and checks BAN needs a second press.
 - **boot** runs the real `init.server.luau`, with broken leftover modules
   planted in the place, and checks they are cleaned up and nothing is
   reported as an error.

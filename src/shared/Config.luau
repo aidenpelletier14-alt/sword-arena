@@ -246,7 +246,8 @@ return table.freeze({
 	-- every ROLL_INTERVAL seconds.
 	--
 	-- `band` is where a kind may appear, as fractions of the arena radius:
-	-- gold around the candy canes (0.6), red out among the pines (0.86).
+	-- gold around the candy canes (0.6), red out among the pines (0.86),
+	-- purple anywhere on the open snow.
 	-- Zones of the same kind keep at least `apart` radians between them, so a
 	-- second gold zone always turns up on the far side of the map.
 	ZONES = table.freeze({
@@ -259,7 +260,7 @@ return table.freeze({
 				chance = 0.25,
 				maxActive = 2,
 				lifetime = 60,
-				radius = 13,
+				radius = 16,
 				band = table.freeze({ 0.48, 0.72 }),
 				apart = math.rad(135),
 				color = Color3.fromRGB(255, 206, 46),
@@ -272,11 +273,26 @@ return table.freeze({
 				chance = 0.15,
 				maxActive = 1,
 				lifetime = 30,
-				radius = 12,
+				radius = 15,
 				band = table.freeze({ 0.8, 0.9 }),
 				apart = math.rad(135),
 				color = Color3.fromRGB(255, 64, 78),
 				deepColor = Color3.fromRGB(196, 18, 44),
+			}),
+			-- The rarest: anywhere on the open snow, one at a time, and gone
+			-- quickly.
+			table.freeze({
+				id = "Purple",
+				title = "5X TIME",
+				multiplier = 5,
+				chance = 0.065,
+				maxActive = 1,
+				lifetime = 20,
+				radius = 15,
+				band = table.freeze({ 0.38, 0.9 }),
+				apart = math.rad(135),
+				color = Color3.fromRGB(196, 110, 255),
+				deepColor = Color3.fromRGB(118, 36, 214),
 			}),
 		}) :: { ZoneKind },
 	}),

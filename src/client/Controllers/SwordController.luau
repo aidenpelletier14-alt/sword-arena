@@ -69,55 +69,24 @@ type Frame = {
 	trail: boolean,
 }
 
+-- Straight swings, like the classic Roblox sword: the blade only ever tips
+-- forward in one plane -- no wind-up behind the shoulder, no sideways tilt.
+-- aim = pi/2 is the blade pointing straight out in front.
 SwordController.SWINGS = {
+	-- A quick chop forward and back.
 	Slash = {
 		{
-			aim = -0.9,
-			roll = 0.25,
-			time = 0.08,
+			aim = math.pi / 2,
+			roll = 0,
+			time = 0.09,
 			style = Enum.EasingStyle.Quad,
 			direction = Enum.EasingDirection.Out,
-			trail = false,
-		},
-		{
-			aim = 1.9,
-			roll = -0.35,
-			time = 0.11,
-			style = Enum.EasingStyle.Quad,
-			direction = Enum.EasingDirection.In,
 			trail = true,
 		},
 		{
-			aim = 0,
+			aim = math.pi / 2,
 			roll = 0,
-			time = 0.16,
-			style = Enum.EasingStyle.Quad,
-			direction = Enum.EasingDirection.Out,
-			trail = false,
-		},
-	},
-	-- The heavy strike: a bigger wind-up and a chop straight down, held a beat.
-	Lunge = {
-		{
-			aim = -1.25,
-			roll = 0,
-			time = 0.13,
-			style = Enum.EasingStyle.Quad,
-			direction = Enum.EasingDirection.Out,
-			trail = false,
-		},
-		{
-			aim = 2.25,
-			roll = 0,
-			time = 0.12,
-			style = Enum.EasingStyle.Quad,
-			direction = Enum.EasingDirection.In,
-			trail = true,
-		},
-		{
-			aim = 2.25,
-			roll = 0,
-			time = 0.06,
+			time = 0.05,
 			style = Enum.EasingStyle.Linear,
 			direction = Enum.EasingDirection.Out,
 			trail = false,
@@ -125,9 +94,37 @@ SwordController.SWINGS = {
 		{
 			aim = 0,
 			roll = 0,
-			time = 0.2,
+			time = 0.14,
+			style = Enum.EasingStyle.Quad,
+			direction = Enum.EasingDirection.In,
+			trail = false,
+		},
+	},
+	-- The heavy strike: the classic lunge pose, blade thrust straight out and
+	-- held there for a moment.
+	Lunge = {
+		{
+			aim = math.pi / 2,
+			roll = 0,
+			time = 0.08,
 			style = Enum.EasingStyle.Quad,
 			direction = Enum.EasingDirection.Out,
+			trail = true,
+		},
+		{
+			aim = math.pi / 2,
+			roll = 0,
+			time = 0.32,
+			style = Enum.EasingStyle.Linear,
+			direction = Enum.EasingDirection.Out,
+			trail = false,
+		},
+		{
+			aim = 0,
+			roll = 0,
+			time = 0.16,
+			style = Enum.EasingStyle.Quad,
+			direction = Enum.EasingDirection.In,
 			trail = false,
 		},
 	},
