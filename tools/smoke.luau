@@ -2138,6 +2138,19 @@ if not runClient and not runBoot and workspace:FindFirstChild("Arena") then
 		end
 		assert(real >= 20, `only {real} real jumps`)
 
+		-- And comfortable: short hops, small steps up, room to land.
+		for index = 2, #steps do
+			local a, b = steps[index - 1], steps[index]
+			assert(footGap(a, b, true) <= 5, `jump {index} is long`)
+			assert(b.height - a.height <= 2.4 + 1e-6, `step {index} goes up a lot`)
+			local narrow = math.min(b.width, b.depth)
+			assert(narrow >= (if b.kind == "Beam" then 1.8 else 3) - 1e-6, `piece {index} is small to land on`)
+			-- A bridge is reached from level, so its red bar is easy to clear.
+			if b.kind == "Bridge" then
+				assert(math.abs(b.height - a.height) < 1e-6, `bridge {index} is reached from below`)
+			end
+		end
+
 		local top = steps[#steps]
 		assert(top.kind == "Top" and top.width >= 16, "the top is not a medium platform")
 		assert(P.ZONE_RADIUS * 2 < top.width - 2, "the zone does not fit on the top")
@@ -2152,10 +2165,11 @@ if not runClient and not runBoot and workspace:FindFirstChild("Arena") then
 				local b = steps[j]
 				local rise = b.height - a.height
 				-- Out of jumping height altogether, or far enough away that even
-				-- a perfect jump falls three studs short.
+				-- a perfect jump, with feet stretched over both edges, falls
+				-- two studs short.
 				if rise < JUMP - 0.2 then
 					local gap = footGap(a, b, true)
-					local need = reach(math.max(rise, 0)) + 3
+					local need = reach(math.max(rise, 0)) + 2
 					tightest = math.min(tightest, gap - need)
 					assert(gap >= need, `you could skip from piece {i} to {j}: {gap} studs, rise {rise}`)
 				end
@@ -2183,7 +2197,7 @@ if not runClient and not runBoot and workspace:FindFirstChild("Arena") then
 			assert(math.abs(l.x - ex) < 0.01 and math.abs(l.z - ez) < 0.01, `lava {k} is not at its piece's near end`)
 			assert(l.width >= host.width, `lava {k} leaves room to walk round it`)
 			if host.kind == "Bridge" then
-				assert(l.width >= host.width + 2 and l.rise >= 1, `the bar on bridge {l.host} is easy to get round`)
+				assert(l.width >= host.width + 2 and l.rise >= 0.5, `the bar on bridge {l.host} is easy to get round`)
 			end
 			-- Never on any other piece.
 			local strip = { x = l.x, z = l.z, width = l.width, depth = l.depth, yaw = l.yaw, guard = 0, kind = "Lava" }

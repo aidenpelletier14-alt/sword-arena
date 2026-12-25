@@ -41,19 +41,22 @@ Solo works: there are no rounds and no minimum player count.
   of the dome, straight across from the sword stall. Outside, a **giant
   Christmas tree** rises out of the clouds, and the course winds once round
   it: wrapped presents with bows, peppermint discs, blocks of ice hung with
-  icicles, candy-cane sticks, gingerbread bridges and dark stone pads, 24
-  pieces up to a round platform 58 studs up, ringed with candy-cane posts and
-  lights under a great gold star. On top is a **20x time zone that never
+  icicles, flat candy-cane planks, gingerbread bridges and dark stone pads,
+  24 pieces up to a round platform 41 studs up, ringed with candy-cane posts
+  and lights under a great gold star. On top is a **20x time zone that never
   ends**; it pays only up there.
-  - **One by one.** No piece can be skipped: from any piece only the next is
-    in reach (even a perfect jump falls three studs short of the one after),
-    and the next lap is always far overhead. Every jump is within a normal
-    Roblox jump.
+  - **Easy to follow, one by one.** The pieces are at least 3 studs across
+    (the planks 1.8), every jump is at most 5 studs and every step up at
+    most 2.4, all well inside a normal Roblox jump. No piece can be skipped:
+    from any piece only the next is in reach (even a perfect jump, feet
+    stretched over both edges, falls two studs short of the one after), and
+    the next lap is always far overhead.
   - **Kill blocks** are red and impossible to miss: a glowing red core that
     throbs inside a shimmering red energy shell, bristling with red spikes,
-    lit red, throwing sparks, with a red skull floating over each. A red
+    lit red, throwing sparks, with a red skull floating over each. A low red
     bar, wider than the bridge and with black-and-yellow posts at its ends,
-    guards the near end of each bridge, so the only way on is over it; a
+    guards the near end of each bridge, so the only way on is over it (you
+    jump onto each bridge from level, so any normal jump clears it); a
     spiked red pool covers the near half of each stone pad, so you have to
     land past it. The spikes are exactly as tall as the kill zone. Touch one
     and you die; a sign at the start warns: RED BLOCKS KILL.

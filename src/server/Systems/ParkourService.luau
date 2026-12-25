@@ -68,207 +68,189 @@ export type Lava = {
 local LAYOUT: { Step } = {
 	{ x = 0, height = 0, z = 2.5, width = 10, depth = 5, yaw = 0, guard = 0, kind = "Landing" },
 	{ x = 0, height = 1.6, z = 10, width = 4, depth = 4, yaw = 0, guard = 0, kind = "Present" },
-	{ x = 0, height = 4.4, z = 17.9, width = 3, depth = 3, yaw = 0, guard = 0, kind = "Disc" },
+	{ x = 0, height = 4, z = 17.2, width = 3.2, depth = 3.2, yaw = 0, guard = 0, kind = "Disc" },
+	{ x = 0, height = 5.6, z = 23.2, width = 3.4, depth = 6, yaw = 0, guard = 2.2, kind = "Pad" },
+	{ x = 0, height = 8, z = 31.3, width = 3, depth = 3, yaw = 0, guard = 0, kind = "Present" },
+	{ x = 0, height = 10.4, z = 37.9, width = 3, depth = 3, yaw = 0, guard = 0, kind = "Ice" },
 	{
-		x = 0,
-		height = 7.2,
-		z = 24.05,
+		x = -1.737,
+		height = 10.4,
+		z = 48.567,
 		width = 3.2,
-		depth = 5.5,
-		yaw = 0,
-		guard = 2.5,
-		kind = "Pad",
+		depth = 12,
+		yaw = -0.4,
+		guard = 1,
+		kind = "Bridge",
 	},
 	{
-		x = 0,
-		height = 10,
-		z = 32.7,
-		width = 2.6,
-		depth = 2.6,
-		yaw = 0,
+		x = -8.72,
+		height = 12.8,
+		z = 57.54,
+		width = 3,
+		depth = 3,
+		yaw = -0.923,
+		guard = 0,
+		kind = "Disc",
+	},
+	{
+		x = -14.496,
+		height = 15.2,
+		z = 60.681,
+		width = 3,
+		depth = 3,
+		yaw = -1.223,
 		guard = 0,
 		kind = "Present",
 	},
-	{ x = 0, height = 12.8, z = 39.9, width = 2.6, depth = 2.6, yaw = 0, guard = 0, kind = "Ice" },
 	{
-		x = -2.322,
+		x = -23.441,
 		height = 15.6,
-		z = 49.838,
-		width = 3,
-		depth = 12,
-		yaw = -0.464,
-		guard = 1.2,
-		kind = "Bridge",
-	},
-	{
-		x = -10.113,
-		height = 18.4,
-		z = 58.512,
-		width = 2.4,
-		depth = 2.4,
-		yaw = -1,
-		guard = 0,
-		kind = "Disc",
-	},
-	{
-		x = -16.501,
-		height = 21.2,
-		z = 61.302,
-		width = 2.4,
-		depth = 2.4,
-		yaw = -1.318,
-		guard = 0,
-		kind = "Present",
-	},
-	{
-		x = -26.216,
-		height = 21.6,
-		z = 61.592,
-		width = 1.2,
+		z = 61.953,
+		width = 1.8,
 		depth = 8,
-		yaw = -1.764,
+		yaw = -1.636,
 		guard = 0,
 		kind = "Beam",
 	},
 	{
-		x = -35.268,
+		x = -32.144,
+		height = 18,
+		z = 59.522,
+		width = 3,
+		depth = 3,
+		yaw = -2.05,
+		guard = 0,
+		kind = "Ice",
+	},
+	{
+		x = -36.954,
+		height = 19.6,
+		z = 56.136,
+		width = 3.4,
+		depth = 6,
+		yaw = -2.318,
+		guard = 2.2,
+		kind = "Pad",
+	},
+	{
+		x = -41.76,
+		height = 22,
+		z = 49.673,
+		width = 3,
+		depth = 3,
+		yaw = -2.686,
+		guard = 0,
+		kind = "Disc",
+	},
+	{
+		x = -43.735,
 		height = 24.4,
-		z = 57.549,
-		width = 2.4,
-		depth = 2.4,
-		yaw = -2.218,
-		guard = 0,
-		kind = "Ice",
-	},
-	{
-		x = -39.535,
-		height = 27.2,
-		z = 53.286,
+		z = 43.401,
 		width = 3,
-		depth = 5.5,
-		yaw = -2.493,
-		guard = 2.5,
-		kind = "Pad",
-	},
-	{
-		x = -43.287,
-		height = 30,
-		z = 45.554,
-		width = 2.2,
-		depth = 2.2,
-		yaw = -2.886,
-		guard = 0,
-		kind = "Disc",
-	},
-	{
-		x = -43.956,
-		height = 32.8,
-		z = 38.616,
-		width = 2.2,
-		depth = 2.2,
-		yaw = 3.079,
+		depth = 3,
+		yaw = -2.986,
 		guard = 0,
 		kind = "Present",
 	},
 	{
-		x = -40.969,
-		height = 35.6,
-		z = 28.857,
-		width = 3,
+		x = -42.739,
+		height = 24.4,
+		z = 32.659,
+		width = 3.2,
 		depth = 12,
-		yaw = 2.61,
-		guard = 1.2,
+		yaw = 2.801,
+		guard = 1,
 		kind = "Bridge",
 	},
 	{
-		x = -32.523,
-		height = 38.4,
-		z = 20.68,
-		width = 2.2,
-		depth = 2.2,
-		yaw = 2.07,
+		x = -36.304,
+		height = 26.8,
+		z = 23.285,
+		width = 3,
+		depth = 3,
+		yaw = 2.279,
 		guard = 0,
 		kind = "Ice",
 	},
 	{
-		x = -23.072,
-		height = 38.8,
-		z = 18.026,
-		width = 1.2,
+		x = -28.38,
+		height = 27.2,
+		z = 18.945,
+		width = 1.8,
 		depth = 8,
-		yaw = 1.62,
+		yaw = 1.865,
 		guard = 0,
 		kind = "Beam",
 	},
 	{
-		x = -13.408,
-		height = 41.6,
-		z = 19.747,
-		width = 2.2,
-		depth = 2.2,
-		yaw = 1.17,
+		x = -19.379,
+		height = 29.6,
+		z = 18.157,
+		width = 3,
+		depth = 3,
+		yaw = 1.451,
 		guard = 0,
 		kind = "Disc",
 	},
 	{
-		x = -8.309,
-		height = 44.4,
-		z = 22.779,
-		width = 3,
-		depth = 5.5,
-		yaw = 0.899,
-		guard = 2.5,
+		x = -13.684,
+		height = 31.2,
+		z = 19.632,
+		width = 3.4,
+		depth = 6,
+		yaw = 1.183,
+		guard = 2.2,
 		kind = "Pad",
 	},
 	{
-		x = -2.756,
-		height = 47.2,
-		z = 29.339,
-		width = 2.2,
-		depth = 2.2,
-		yaw = 0.506,
+		x = -6.622,
+		height = 33.6,
+		z = 24.267,
+		width = 3,
+		depth = 3,
+		yaw = 0.797,
 		guard = 0,
 		kind = "Present",
 	},
 	{
-		x = -0.016,
-		height = 50,
-		z = 39.17,
-		width = 3,
+		x = -0.992,
+		height = 33.6,
+		z = 33.47,
+		width = 3.2,
 		depth = 12,
-		yaw = 0.038,
-		guard = 1.2,
+		yaw = 0.301,
+		guard = 1,
 		kind = "Bridge",
 	},
 	{
-		x = -2.775,
-		height = 52.8,
-		z = 50.696,
-		width = 2.4,
-		depth = 2.4,
-		yaw = -0.508,
+		x = -0.537,
+		height = 36,
+		z = 44.83,
+		width = 3,
+		depth = 3,
+		yaw = -0.221,
 		guard = 0,
 		kind = "Ice",
 	},
 	{
-		x = -11.982,
-		height = 55.6,
-		z = 50.064,
-		width = 2.4,
-		depth = 2.4,
-		yaw = -2.359,
+		x = -9.148,
+		height = 38.4,
+		z = 46.713,
+		width = 3,
+		depth = 3,
+		yaw = -2.052,
 		guard = 0,
 		kind = "Present",
 	},
-	{ x = -22, height = 58.4, z = 40, width = 17, depth = 17, yaw = 0, guard = 0, kind = "Top" },
+	{ x = -22, height = 40.8, z = 40, width = 17, depth = 17, yaw = 0, guard = 0, kind = "Top" },
 }
 
 -- The giant tree stands under the top, in the middle of the lap.
-local TREE = { x = -22, z = 40, bottom = -14, tiers = 8 }
+local TREE = { x = -22, z = 40, bottom = -24, tiers = 8, scale = 0.9 }
 
 -- How far a lava bar stands above its bridge, and how far it reaches past
 -- each side of it.
-local BAR_RISE = 1.2
+local BAR_RISE = 0.6
 local BAR_OVERHANG = 1.5
 -- A pool of lava stands just proud of its pad.
 local POOL_RISE = 0.2
@@ -457,8 +439,6 @@ end
 
 -- A cylinder's round faces turned up and down.
 local FLAT = CFrame.Angles(0, 0, math.rad(90))
--- A cylinder lying along +Z.
-local ALONG = CFrame.Angles(0, math.rad(90), 0)
 
 -- A round post in red and white, with stripes turned a little each time so
 -- they read as a spiral.
@@ -589,7 +569,9 @@ end
 -- black-and-yellow post at each end; a black-and-yellow edge marks where the
 -- safe part starts. The spikes stand exactly as high as the kill zone over
 -- the block (checkLava), so what you see is what kills you.
-local SPIKE_HEIGHT = 0.6
+local SPIKE_HEIGHT = 0.4
+-- How far over a kill block's top it still kills: its spikes, and a hair.
+local KILL_REACH = SPIKE_HEIGHT + 0.1
 
 local function spike(at: Vector3, radius: number, height: number, parent: Instance)
 	ArenaService.cone(
@@ -646,7 +628,7 @@ local function buildLava(strip: Lava, parent: Instance)
 		-- Black-and-yellow posts at its ends, out past the bridge.
 		for _, side in { -1, 1 } do
 			local x = side * (strip.width / 2 + 0.2)
-			local height = strip.rise + 1.4
+			local height = strip.rise + 1.6
 			deco(
 				"KillPost",
 				Vector3.new(0.5, height, 0.5),
@@ -681,7 +663,7 @@ local function buildLava(strip: Lava, parent: Instance)
 			for j = 0, along - 1 do
 				local x = -strip.width / 2 + (i + 0.5) * strip.width / across
 				local z = -strip.depth / 2 + (j + 0.5) * strip.depth / along
-				spike((frame * CFrame.new(x, topY, z)).Position, 0.2, SPIKE_HEIGHT - 0.1, parent)
+				spike((frame * CFrame.new(x, topY, z)).Position, 0.2, SPIKE_HEIGHT - 0.05, parent)
 			end
 		end
 	end
@@ -773,7 +755,7 @@ function ParkourService.checkLava()
 			if
 				math.abs(here.X) <= half.X
 				and math.abs(here.Z) <= half.Z
-				and here.Y <= half.Y + 0.6
+				and here.Y <= half.Y + KILL_REACH
 				and here.Y >= -half.Y
 			then
 				rig.humanoid.Health = 0
@@ -983,40 +965,41 @@ local function buildIce(index: number, step: Step, parent: Instance)
 	end
 end
 
--- A candy-cane stick: round, white, striped in red.
+-- A candy-cane plank: flat on top so it is easy to land on, white with
+-- red bands, and a snow cap at each end.
 local function buildBeam(index: number, step: Step, parent: Instance)
 	local frame = frameOf(step)
-	local thick = step.width
-	local stick = solid(
+	local w, d = step.width, step.depth
+	local thick = 0.7
+	solid(
 		index,
-		Vector3.new(step.depth, thick, thick),
-		frame * CFrame.new(0, -thick / 2, 0) * ALONG,
+		Vector3.new(w, thick, d),
+		frame * CFrame.new(0, -thick / 2, 0),
 		CANDY_WHITE,
 		Enum.Material.SmoothPlastic,
 		parent
 	)
-	stick.Shape = Enum.PartType.Cylinder
-	local bands = math.floor(step.depth / 0.9)
+	local bands = math.floor(d / 0.9)
 	for band = 0, bands - 1 do
-		local z = -step.depth / 2 + (band + 0.5) * step.depth / bands
-		local stripe = deco(
-			"Stripe",
-			Vector3.new(0.3, thick + 0.05, thick + 0.05),
-			frame * CFrame.new(0, -thick / 2, z) * ALONG * CFrame.Angles(0, math.rad(24), 0),
-			CANDY_RED,
-			Enum.Material.SmoothPlastic,
-			parent
-		)
-		stripe.Shape = Enum.PartType.Cylinder
+		if band % 2 == 0 then
+			local z = -d / 2 + (band + 0.5) * d / bands
+			deco(
+				"Stripe",
+				Vector3.new(w + 0.04, thick + 0.04, d / bands),
+				frame * CFrame.new(0, -thick / 2, z),
+				CANDY_RED,
+				Enum.Material.SmoothPlastic,
+				parent
+			)
+		end
 	end
-	-- Rounded white ends.
 	for _, side in { -1, 1 } do
-		ball(
-			"StickEnd",
-			thick,
-			(frame * CFrame.new(0, -thick / 2, side * step.depth / 2)).Position,
-			CANDY_WHITE,
-			Enum.Material.SmoothPlastic,
+		deco(
+			"Snow",
+			Vector3.new(w + 0.08, 0.12, 0.6),
+			frame * CFrame.new(0, 0.06, side * (d / 2 - 0.3)),
+			SNOW,
+			Enum.Material.Snow,
 			parent
 		)
 	end
@@ -1308,8 +1291,8 @@ local function treeTiers(): { { y: number, radius: number, height: number } }
 	local y = 0
 	for tier = 0, TREE.tiers - 1 do
 		local t = tier / (TREE.tiers - 1)
-		local height = 15 + (10 - 15) * t
-		table.insert(tiers, { y = y, radius = 17 + (4 - 17) * t, height = height })
+		local height = (15 + (10 - 15) * t) * TREE.scale
+		table.insert(tiers, { y = y, radius = 16 + (4 - 16) * t, height = height })
 		y += height * 0.66
 	end
 	return tiers
