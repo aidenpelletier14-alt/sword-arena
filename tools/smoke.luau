@@ -209,6 +209,12 @@ roblox.implementMethod("DataStoreService", "GetDataStore", function(_, name)
 	}
 end)
 roblox.implementMethod("DataStoreService", "GetRequestBudgetForRequestType", function() return 100 end)
+-- Terrain fills, recorded so a test can look at the snow mounds.
+terrainFills = {}
+roblox.implementMethod("Terrain", "FillBall", function(_, center, radius, material)
+	table.insert(terrainFills, { center = center, radius = radius, material = material })
+end)
+roblox.implementMethod("Terrain", "SetMaterialColor", function() end)
 closeHandlers = {}
 roblox.implementMethod("DataModel", "BindToClose", function(_, fn) table.insert(closeHandlers, fn) end)
 -- A Studio server has an empty JobId. Lune has no value for it at all.
@@ -245,7 +251,8 @@ for _, pair in {
 	{ "GuiButton", "Activated" }, { "Tween", "Completed" },
 	{ "TextChatCommand", "Triggered" }, { "Player", "Chatted" }, { "Player", "CharacterAdded" },
 	{ "Instance", "Destroying" }, { "Tool", "Activated" }, { "Instance", "ChildAdded" },
-	{ "Humanoid", "Died" },
+	{ "Humanoid", "Died" }, { "BasePart", "Touched" },
+	{ "Instance", "DescendantAdded" }, { "RunService", "Heartbeat" }, { "GuiButton", "MouseButton1Down" },
 } do
 	roblox.implementProperty(pair[1], pair[2], function(instance)
 		return signal(`{harnessId(instance)}::{pair[2]}`)
@@ -287,6 +294,19 @@ end
 local cache = {}
 local requireModule
 
+-- Lune's CFrame.lookAt (0.10.4) points a part at the mirror image of its
+-- target -- its LookVector comes out with Z flipped. Roblox's does not. The
+-- game places pine wedges and zone rings with lookAt, so the stand-in world
+-- uses a correct one built on fromMatrix, which Lune gets right.
+local FixedCFrame = setmetatable({
+	lookAt = function(at, target, up)
+		up = up or roblox.Vector3.new(0, 1, 0)
+		local forward = (target - at).Unit
+		local right = forward:Cross(up).Unit
+		return roblox.CFrame.fromMatrix(at, right, right:Cross(forward), -forward)
+	end,
+}, { __index = roblox.CFrame })
+
 local function environment(scriptInstance)
 	return setmetatable({
 		game = game,
@@ -295,7 +315,7 @@ local function environment(scriptInstance)
 		require = function(target) return requireModule(target) end,
 		Instance = Instance,
 		Vector3 = roblox.Vector3, Vector2 = roblox.Vector2,
-		CFrame = roblox.CFrame, Color3 = roblox.Color3,
+		CFrame = FixedCFrame, Color3 = roblox.Color3,
 		UDim = roblox.UDim, UDim2 = roblox.UDim2,
 		Enum = roblox.Enum,
 		NumberSequence = roblox.NumberSequence, NumberRange = roblox.NumberRange,
@@ -670,18 +690,20 @@ elseif runClient then
 		end
 	end)
 
-	step("the bank panel opens when the server says so, and shows both balances", function()
+	step("the BANK tab opens the bank panel, which shows both balances", function()
 		assert(bankPanel and not bankPanel.Visible, "bank panel missing or open at start")
 		hud.setShopOpen(true)
-		remotesFolder:FindFirstChild("BankOpen").OnClientEvent:Fire()
+		local bankTab = bankGui:FindFirstChild("BankTab")
+		assert(bankTab, "no BANK tab")
+		bankTab.Activated:Fire()
 		assert(bankPanel.Visible and bankController.isOpen(), "panel did not open")
+		local hudGui = playerGui:FindFirstChild("SwordArenaHud")
+		assert(hudGui:FindFirstChild("SwordsTab").Visible, "the shop stayed open under the bank")
 		remotesFolder:FindFirstChild("PlayerState").OnClientEvent:Fire(snapshot(1234, 5678, true))
 		local onYou = bankPanel:FindFirstChild("OnYou"):FindFirstChild("Value").Text
 		local inBank = bankPanel:FindFirstChild("InBank"):FindFirstChild("Value").Text
 		assert(onYou == "1,234" and inBank == "5,678", `cards read {onYou} / {inBank}`)
-		local hudGui = playerGui:FindFirstChild("SwordArenaHud")
-		local pill = hudGui:FindFirstChild("BankPanel"):FindFirstChild("Bank").Text
-		assert(pill:find("5,678"), `HUD bank line reads "{pill}"`)
+		assert(hudGui:FindFirstChild("BankPanel") == nil, "the BANK line under the time is still there")
 	end)
 
 	step("bank buttons send exactly what was asked", function()
@@ -729,6 +751,150 @@ elseif runClient then
 		assert(all:find("Runner fled from Raider  %+500 time"), "no 'fled' line")
 	end)
 
+	-- Settings, world effects, the auto clicker, and the swing others see.
+	local ClientConfig = requireModule(Shared:FindFirstChild("Config"))
+	local settings, world
+	step("require SettingsController and WorldController, init() and start()", function()
+		settings = requireModule(controllers:FindFirstChild("SettingsController"))
+		settings.init()
+		settings.start()
+		world = requireModule(controllers:FindFirstChild("WorldController"))
+		world.init()
+		world.start()
+	end)
+	local settingsGui = playerGui:FindFirstChild("SwordArenaSettings")
+	local settingsPanel = settingsGui and settingsGui:FindFirstChild("Panel")
+
+	step("tabs down the right edge, in order: OWNER, BANK, SWORDS, SETTINGS", function()
+		local function y(guiName, tabName)
+			return playerGui:FindFirstChild(guiName):FindFirstChild(tabName).Position.Y.Scale
+		end
+		local owner, bankY = y("OwnerPanel", "OwnerTab"), y("SwordArenaBank", "BankTab")
+		local swordsY, settingsY = y("SwordArenaHud", "SwordsTab"), y("SwordArenaSettings", "SettingsTab")
+		assert(owner < bankY and bankY < swordsY and swordsY < settingsY, `tabs at {owner}, {bankY}, {swordsY}, {settingsY}`)
+	end)
+
+	step("the SETTINGS tab opens settings, and only one panel is open at a time", function()
+		bankController.setOpen(true)
+		settingsGui:FindFirstChild("SettingsTab").Activated:Fire()
+		assert(settingsPanel.Visible and settings.isOpen(), "settings did not open")
+		assert(not bankPanel.Visible, "the bank stayed open under settings")
+	end)
+
+	step("field of view: up to 120 and no further", function()
+		settings.set("fov", 130)
+		assert(settings.get("fov") == 120, `fov {settings.get("fov")}`)
+		assert(camera.FieldOfView == 120, "the camera did not change")
+		settings.set("fov", 10)
+		assert(settings.get("fov") == ClientConfig.SETTINGS.FOV_MIN, "fov went below the minimum")
+		settingsPanel:FindFirstChild("Fov"):FindFirstChild("Plus").Activated:Fire()
+		assert(settings.get("fov") == ClientConfig.SETTINGS.FOV_MIN + 5, "+ did not step the fov")
+		settings.set("fov", 70)
+	end)
+
+	local effectHolder = Instance.new("Part")
+	effectHolder.Name = "EffectHolder"
+	local effect = Instance.new("ParticleEmitter")
+	effect:SetAttribute("VisualEffect", true)
+	effect.Parent = effectHolder
+	effectHolder.Parent = workspace
+
+	step("visual effects: on by default; off stops snow and sparkles", function()
+		assert(settings.get("effects") == true, "effects are not on by default")
+		local toggle = settingsPanel:FindFirstChild("Effects"):FindFirstChild("Toggle")
+		assert(toggle.Text == "ON", "the switch does not say ON")
+		toggle.Activated:Fire()
+		assert(settings.get("effects") == false and effect.Enabled == false, "turning effects off left an effect on")
+		toggle.Activated:Fire()
+		assert(effect.Enabled == true, "turning effects back on did not")
+	end)
+
+	step("others see your swing: the grip weld moves, and trails follow the setting", function()
+		local friend = Instance.new("Model")
+		friend.Name = "FriendCharacter"
+		local hand = Instance.new("Part"); hand.Name = "RightHand"; hand.Parent = friend
+		local friendTool = Instance.new("Tool")
+		friendTool.Name = "Sword"
+		friendTool:SetAttribute("SwordId", "Regular")
+		friendTool.Grip = restGrip
+		local friendHandle = Instance.new("Part"); friendHandle.Name = "Handle"; friendHandle.Parent = friendTool
+		local friendTrail = Instance.new("Trail"); friendTrail.Name = "SwingTrail"; friendTrail.Parent = friendHandle
+		friendTool.Parent = friend
+		local weld = Instance.new("Weld")
+		weld.Name = "RightGrip"
+		weld.Part0 = hand
+		weld.Part1 = friendHandle
+		weld.C1 = restGrip
+		weld.Parent = hand
+		friend.Parent = workspace
+
+		assert(swordController.gripWeldFor(friend, friendHandle), "the grip weld was not found")
+		remotesFolder:FindFirstChild("SwingEffect").OnClientEvent:Fire(friend, "Slash")
+		local struck = swordController.gripFor(restGrip, math.pi / 2, 0)
+		assert((weld.C1.LookVector - struck.LookVector).Magnitude < 1e-3, "the weld holding the sword did not move")
+		assert(friendTrail.Enabled, "no trail with effects on")
+
+		taskLib.wait(0.4)
+		settings.set("effects", false)
+		remotesFolder:FindFirstChild("SwingEffect").OnClientEvent:Fire(friend, "Slash")
+		assert((weld.C1.LookVector - struck.LookVector).Magnitude < 1e-3, "with effects off the swing stopped")
+		assert(not friendTrail.Enabled, "a trail drew with effects off")
+		settings.set("effects", true)
+		taskLib.wait(0.4)
+	end)
+
+	step("enemy hitboxes: outlines round other players when switched on", function()
+		local enemyCharacter = Instance.new("Model")
+		enemyCharacter.Name = "BobCharacter"
+		local enemyRoot = Instance.new("Part"); enemyRoot.Name = "HumanoidRootPart"; enemyRoot.Parent = enemyCharacter
+		enemyCharacter.Parent = workspace
+		pcall(function() (bob :: any).Character = enemyCharacter end)
+		settings.set("hitboxes", true)
+		assert(world.hitboxCount() >= 1, "no hitbox outlines")
+		local box = playerGui:FindFirstChild("Hitboxes"):FindFirstChild("Bob")
+		assert(box and box:IsA("SelectionBox"), "Bob has no outline")
+		settings.set("hitboxes", false)
+		assert(world.hitboxCount() == 0, "outlines stayed after switching off")
+	end)
+
+	step("auto clicker: only when on, a plain slash, and never through the cooldown", function()
+		local function state(safe)
+			remotesFolder:FindFirstChild("PlayerState").OnClientEvent:Fire({
+				time = 0, bank = 0, multiplier = 1, alive = true, safe = safe, owned = { "Regular" }, equipped = "Regular",
+			})
+		end
+		state(false)
+		assert(swordController.autoClick() == false, "auto clicked while switched off")
+		taskLib.wait(0.6) -- let any earlier swing cool down
+		settings.set("autoClick", true)
+		local before = #swings()
+		assert(swordController.autoClick() == true, "no auto click")
+		assert(swordController.autoClick() == false, "auto clicked through the cooldown")
+		local list = swings()
+		assert(#list == before + 1 and list[#list] == "Slash", "the auto click was not one slash")
+		state(true)
+		taskLib.wait(0.6)
+		assert(swordController.autoClick() == false, "auto clicked on the plaza")
+		settings.set("autoClick", false)
+		settings.set("cps", 50)
+		assert(settings.get("cps") == ClientConfig.SETTINGS.AUTO_CLICK_MAX_CPS, "the CPS cap did not hold")
+		settings.set("cps", 0)
+		assert(settings.get("cps") == 1, "CPS went below 1")
+	end)
+
+	step("the shop: every sword with a 3D icon, and no see-through box behind any", function()
+		local list = playerGui:FindFirstChild("SwordArenaHud"):FindFirstChild("SwordShop"):FindFirstChild("List")
+		assert(list and list:IsA("ScrollingFrame"), "the shop does not scroll")
+		for _, st in ClientConfig.SWORDS do
+			local row = list:FindFirstChild(st.id)
+			assert(row, `no row for {st.id}`)
+			assert(row:FindFirstChild("Icon"):IsA("ViewportFrame"), `{st.id} has no 3D icon`)
+		end
+		for _, d in playerGui:GetDescendants() do
+			assert(d.Name ~= "Aura", "a glow box is still drawn behind a sword")
+		end
+	end)
+
 	local count = 0
 	for _, d in playerGui:GetDescendants() do count += 1 end
 	print(`  info  {count} GUI instances built`)
@@ -737,7 +903,7 @@ else
 	local Systems = game:GetService("ServerScriptService"):FindFirstChild("Server"):FindFirstChild("Systems")
 	step("Remotes.build()", function() Remotes.build() end)
 
-	local names = { "StatsService", "ArenaService", "ZoneService", "TimeService", "SwordService", "AdminService", "NametagService", "LeaderboardService", "BankService", "DataService" }
+	local names = { "StatsService", "ArenaService", "ZoneService", "TimeService", "SwordService", "AdminService", "NametagService", "LeaderboardService", "BankService", "OrbService", "DataService" }
 	for _, name in names do
 		step(`require {name}`, function() systems[name] = requireModule(Systems:FindFirstChild(name)) end)
 	end
@@ -748,7 +914,7 @@ else
 	end
 	-- TimeService.start() is an endless loop, so it is left out. ZoneService
 	-- starts its loop in a task that waits first, which is harmless here.
-	for _, name in { "ArenaService", "SwordService", "ZoneService", "AdminService", "NametagService", "LeaderboardService", "BankService", "DataService" } do
+	for _, name in { "ArenaService", "SwordService", "ZoneService", "AdminService", "NametagService", "LeaderboardService", "BankService", "OrbService", "DataService" } do
 		if systems[name] and systems[name].start then
 			step(`{name}.start()`, function() systems[name].start() end)
 		end
@@ -1272,7 +1438,6 @@ if not runClient and not runBoot and workspace:FindFirstChild("Arena") then
 	local arenaService = systems.ArenaService
 	local remotes = game:GetService("ReplicatedStorage"):FindFirstChild("Remotes")
 	local arena = workspace:FindFirstChild("Arena")
-	local bankModel = arena:FindFirstChild("Bank")
 	local V3 = roblox.Vector3
 
 	local function studioStore() return fakeStores[Config.SAVE.STUDIO_STORE_NAME] end
@@ -1327,61 +1492,226 @@ if not runClient and not runBoot and workspace:FindFirstChild("Arena") then
 		return entry
 	end
 
-	step("the bank stands on the plaza: counter, prompt, vault and sign", function()
-		assert(bankModel, "no Bank in the arena")
-		for _, needed in { "Plinth", "BackWall", "SideWall", "Column", "Beam", "Pediment", "RoofSnow", "VaultDoor", "VaultHub", "Counter", "BankCounter", "SignBoard", "Wreath" } do
-			assert(bankModel:FindFirstChild(needed), `the bank is missing {needed}`)
-		end
-		local prompt = bankModel:FindFirstChild("BankCounter"):FindFirstChild("BankPrompt")
-		assert(prompt and prompt:GetAttribute("BankPrompt") == true, "no bank prompt on the counter")
-		local label = bankModel:FindFirstChild("SignBoard"):FindFirstChildOfClass("SurfaceGui"):FindFirstChildOfClass("TextLabel")
-		assert(label.Text == "BANK", `sign reads "{label.Text}"`)
-		local counter = bankModel:FindFirstChild("BankCounter").CFrame.Position
-		assert(arenaService.isSafe(counter), "the bank counter is outside the safe zone")
-		local wedges = 0
-		for _, child in bankModel:GetChildren() do
-			if child.Name == "Pediment" then
-				assert(child:IsA("WedgePart"), "the pediment is not made of wedges")
-				wedges += 1
+	-- Swords -------------------------------------------------------------------
+	local requestSword = remotes:FindFirstChild("RequestSword")
+	local byId = {}
+	for _, st in Config.SWORDS do byId[st.id] = st end
+
+	step("every sword hits the same; Galaxy and Time only reach a little further", function()
+		local regular = byId.Regular
+		local regularFront = regular.hitboxReach + regular.hitboxSize.Z / 2
+		for _, st in Config.SWORDS do
+			assert(st.slashDamage == regular.slashDamage and st.lungeDamage == regular.lungeDamage, `{st.id} damage differs`)
+			assert(st.slashCooldown == regular.slashCooldown and st.lungeCooldown == regular.lungeCooldown, `{st.id} cooldown differs`)
+			assert(st.burnDamagePerSecond == nil and st.lifesteal == nil, `{st.id} has a special effect`)
+			local front = st.hitboxReach + st.hitboxSize.Z / 2
+			if st.id == "Galaxy" or st.id == "Time" then
+				assert(front > regularFront and front <= regularFront + 2, `{st.id} reach is not a little more`)
+				assert(st.bladeLength <= regular.bladeLength + 0.2, `{st.id} blade is longer`)
+				print(`  info  {st.id} reaches {front - regularFront} studs further`)
+			else
+				assert(front == regularFront and st.hitboxSize == regular.hitboxSize, `{st.id} reach differs`)
 			end
 		end
-		assert(wedges == 2, `pediment has {wedges} wedges`)
-		local parts = 0
-		for _, d in bankModel:GetDescendants() do if d:IsA("BasePart") then parts += 1 end end
-		print(`  info  bank: {parts} parts, counter at ({math.floor(counter.X)}, {math.floor(counter.Z)})`)
+		assert(byId.Galaxy.cost == 3000 and byId.Time.cost == 5500, "Galaxy or Time has the wrong price")
+		assert(byId.Owner.ownerOnly == true, "the Owner sword is not owner-only")
 	end)
 
-	step("nothing else on the plaza stands inside the bank", function()
-		local minX, maxX, minZ, maxZ = math.huge, -math.huge, math.huge, -math.huge
-		for _, d in bankModel:GetDescendants() do
-			if d:IsA("BasePart") then
-				local half = d.Size / 2
-				for _, sx in { -1, 1 } do for _, sy in { -1, 1 } do for _, sz in { -1, 1 } do
-					local corner = d.CFrame * V3.new(half.X * sx, half.Y * sy, half.Z * sz)
-					minX, maxX = math.min(minX, corner.X), math.max(maxX, corner.X)
-					minZ, maxZ = math.min(minZ, corner.Z), math.max(maxZ, corner.Z)
-				end end end
+	step("five podiums under the stall; the owner's sword has none", function()
+		local count = 0
+		for _, child in arena:GetChildren() do
+			if child.Name:match("Podium$") then
+				count += 1
+				local pad = child:FindFirstChild("Pad")
+				assert(math.abs(pad.CFrame.Position.X) + pad.Size.X / 2 <= 27.6, `{child.Name} sticks out of the stall`)
 			end
 		end
-		local plinth = bankModel:FindFirstChild("Plinth")
-		local floorY = plinth.CFrame.Position.Y - plinth.Size.Y / 2
-		local clashes = {}
-		for _, d in arena:GetDescendants() do
-			if d:IsA("BasePart") and not d:IsDescendantOf(bankModel) then
-				local p = d.CFrame.Position
-				if p.X > minX - 0.5 and p.X < maxX + 0.5 and p.Z > minZ - 0.5 and p.Z < maxZ + 0.5
-					and p.Y > floorY + 0.3 and p.Y < floorY + 20 then
-					table.insert(clashes, d.Name)
+		assert(count == 5, `{count} podiums`)
+		assert(arena:FindFirstChild("OwnerPodium") == nil, "the owner's sword is for sale")
+	end)
+
+	step("Galaxy has stars; Time has a clock face, gears and ticks", function()
+		local galaxy = arena:FindFirstChild("GalaxyPodium"):FindFirstChild("Display")
+		local stars = 0
+		for _, d in galaxy:GetChildren() do if d.Name == "Star" then stars += 1 end end
+		assert(stars >= 12, `Galaxy has {stars} stars`)
+		assert(galaxy:FindFirstChild("GuardGem"), "Galaxy has no gem")
+
+		local clock = arena:FindFirstChild("TimePodium"):FindFirstChild("Display")
+		local hands, ticks = 0, 0
+		for _, d in clock:GetChildren() do
+			if d.Name == "ClockHand" then hands += 1 end
+			if d.Name == "Tick" then ticks += 1 end
+		end
+		for _, needed in { "ClockFace", "ClockRim", "GearL", "GearR", "GuardBar" } do
+			assert(clock:FindFirstChild(needed), `Time sword is missing {needed}`)
+		end
+		assert(hands == 4 and ticks >= 10, `Time sword: {hands} hands, {ticks} ticks`)
+		print(`  info  Galaxy: {stars} stars; Time: {ticks} ticks`)
+	end)
+
+	step("the Fire sword burns with small flames, not one big blob", function()
+		local fire = arena:FindFirstChild("FirePodium"):FindFirstChild("Display")
+		local flames
+		for _, d in fire:GetDescendants() do
+			assert(not d:IsA("Fire"), "the Fire sword still has the big fire effect")
+			assert(not d:IsA("PointLight"), "the Fire sword still has a glow light")
+			if d.Name == "Flames" then flames = d end
+		end
+		assert(flames and flames:GetAttribute("VisualEffect") == true, "no flames marked as a visual effect")
+		assert(fire:FindFirstChild("Ridge").Material == roblox.Enum.Material.Neon, "the Fire ridge does not glow")
+	end)
+
+	step("a 3D model of every sword for the shop icons", function()
+		local folder = game:GetService("ReplicatedStorage"):FindFirstChild("SwordModels")
+		assert(folder, "no SwordModels folder")
+		for _, st in Config.SWORDS do
+			local model = folder:FindFirstChild(st.id)
+			assert(model and model.PrimaryPart, `no model for {st.id}`)
+			local front, back = model:GetAttribute("FrontZ"), model:GetAttribute("BackZ")
+			assert(typeof(front) == "number" and front < -3 and typeof(back) == "number" and back > 0, `{st.id} has no length`)
+		end
+	end)
+
+	step("only the owner can hold the Owner sword, and it wears the OWNER tag", function()
+		local stranger = makePlayer("Stranger", 2468)
+		players.PlayerAdded:Fire(stranger)
+		local before = toldCount("Notice", "Stranger")
+		requestSword.OnServerEvent:Fire(stranger, "Owner")
+		assert(swordService.equippedFor(stranger) ~= "Owner", "a stranger holds the Owner sword")
+		assert(toldCount("Notice", "Stranger") == before + 1, "the stranger was not told why")
+
+		local boss = makePlayer("BossTester", 13579)
+		players.PlayerAdded:Fire(boss)
+		-- AdminService sets this for the real owner when they join.
+		boss:SetAttribute("IsOwner", true)
+		requestSword.OnServerEvent:Fire(boss, "Owner")
+		assert(swordService.equippedFor(boss) == "Owner", "the owner could not hold the Owner sword")
+		local tool = boss:FindFirstChildOfClass("Backpack"):FindFirstChild("Sword")
+		assert(tool and tool:GetAttribute("SwordId") == "Owner", "the owner was not given the Owner sword")
+		local tag = tool:FindFirstChild("OwnerTag", true)
+		assert(tag and tag:IsA("BillboardGui"), "no OWNER tag over the sword")
+		assert(tag:FindFirstChild("Text").Text:find("OWNER"), "the tag does not say OWNER")
+		for _, needed in { "WingL1", "WingR3", "GuardGem", "EdgeUpper" } do
+			assert(tool:FindFirstChild(needed), `the Owner sword is missing {needed}`)
+		end
+		assert(tool:FindFirstChild("EdgeUpper").Material == roblox.Enum.Material.Neon, "the gold edges do not glow")
+		assert(not table.find(swordService.ownedList(boss), "Owner"), "the Owner sword is saved as owned")
+	end)
+
+	-- Zones --------------------------------------------------------------------
+	step("10X black zone: 2% a roll, 15 seconds, black", function()
+		local black
+		for _, kind in Config.ZONES.KINDS do if kind.id == "Black" then black = kind end end
+		assert(black and black.multiplier == 10 and black.chance == 0.02 and black.lifetime == 15, "black zone settings wrong")
+		assert(black.color.R + black.color.G + black.color.B < 0.3, "the black zone is not black")
+		local model = systems.ZoneService.spawnZone("Black")
+		assert(model, "black zone refused")
+		local zone
+		for _, z in systems.ZoneService.list() do if z.id == "Black" then zone = z end end
+		assert(systems.ZoneService.multiplierAt(zone.center) == 10, "standing in the black zone is not 10x")
+	end)
+
+	step("every zone: one thin ring, a soft tint, circling dashes, no big glow", function()
+		local zonesSeen = 0
+		for _, model in arena:GetChildren() do
+			if model.Name:match("TimeZone$") then
+				zonesSeen += 1
+				for _, d in model:GetDescendants() do
+					assert(not d:IsA("PointLight"), `{model.Name} still lights up the area`)
+					assert(d.Name ~= "Halo", `{model.Name} still has the glowing halo`)
 				end
+				local fill = model:FindFirstChild("Fill")
+				assert(fill and fill.Material ~= roblox.Enum.Material.Neon, `{model.Name} fill glows`)
+				-- A soft tint, except the black zone, whose floor is black.
+				assert(fill.Transparency >= 0.5 or model.Name == "BlackTimeZone", `{model.Name} fill is not a soft tint`)
+				local spinner = model:FindFirstChild("Spinner")
+				assert(spinner and typeof(spinner:GetAttribute("SpinCenter")) == "Vector3", `{model.Name} has no circling ring`)
+				local dashes = 0
+				for _, d in spinner:GetChildren() do if d.Name == "Dash" then dashes += 1 end end
+				assert(dashes >= 10, `{model.Name} has {dashes} dashes`)
 			end
 		end
-		print(`  info  bank footprint x {math.floor(minX)}..{math.floor(maxX)}, z {math.floor(minZ)}..{math.floor(maxZ)}`)
-		assert(#clashes == 0, `inside the bank: {table.concat(clashes, ", ")}`)
+		print(`  info  {zonesSeen} zones checked`)
+		assert(zonesSeen >= 4, "too few zones to check")
+	end)
+
+	-- Orbs ---------------------------------------------------------------------
+	local orbs = systems.OrbService
+	step("orb values: random, in tens, never over 1,500, mostly small", function()
+		local tiers = {}
+		for _ = 1, 3000 do
+			local v = orbs.rollValue()
+			assert(v >= 50 and v <= 1500 and v % 10 == 0, `bad orb value {v}`)
+			local name = orbs.tierFor(v).name
+			tiers[name] = (tiers[name] or 0) + 1
+		end
+		print(`  info  3000 orbs: green {tiers.Green or 0}, blue {tiers.Blue or 0}, purple {tiers.Purple or 0}, gold {tiers.Gold or 0}, red {tiers.Red or 0}`)
+		assert((tiers.Green or 0) > (tiers.Red or 0) * 3, "big orbs are not rarer than small ones")
+		assert(Config.ORBS.CHANCE == 0.2 and Config.ORBS.MAX_VALUE == 1500, "orb chance or cap wrong")
+	end)
+
+	step("orb colours go by value: a 500 orb is purple", function()
+		assert(orbs.tierFor(50).name == "Green", "50")
+		assert(orbs.tierFor(250).name == "Blue", "250")
+		assert(orbs.tierFor(500).name == "Purple", "500")
+		assert(orbs.tierFor(900).name == "Gold", "900")
+		assert(orbs.tierFor(1500).name == "Red", "1500")
+	end)
+
+	step("walking into an orb gives its time, once; from far away it doesn't", function()
+		local ground = arenaService.randomOpenSpot(12)
+		local model = orbs.spawnOrb(500, ground)
+		assert(model and model.Name == "PurpleOrb", "no purple orb")
+		local shell = model:FindFirstChild("Shell")
+		assert(shell.CanTouch and not shell.CanCollide, "the orb cannot be walked into")
+		assert(shell:FindFirstChild("Label"):FindFirstChild("Amount").Text == "+500", "the orb does not show its value")
+
+		local walker, _, walkerRoot = makePlayer("Walker", 5353)
+		players.PlayerAdded:Fire(walker)
+		local before = time.totalFor(walker)
+		place(walkerRoot, ground + V3.new(0, 3, 40))
+		shell.Touched:Fire(walkerRoot)
+		assert(time.totalFor(walker) == before, "picked up an orb from far away")
+
+		local touched = shell.Touched
+		local center = shell.CFrame.Position
+		place(walkerRoot, ground + V3.new(0, 3, 0))
+		touched:Fire(walkerRoot)
+		assert(time.totalFor(walker) == before + 500, `got {time.totalFor(walker) - before}`)
+		for _, orb in orbs.list() do
+			assert((orb.center - center).Magnitude > 0.01, "the orb is still there")
+		end
+		touched:Fire(walkerRoot)
+		assert(time.totalFor(walker) == before + 500, "an orb paid out twice")
+	end)
+
+	-- Snow ---------------------------------------------------------------------
+	step("snow lies on the trees' branches and drifts are real terrain snow", function()
+		local caps, lumps = {}, 0
+		for _, d in arena:GetDescendants() do
+			local tier = d.Name:match("^PineSnow(%d)$")
+			if tier then
+				caps[tier] = (caps[tier] or 0) + 1
+				assert(d:IsA("WedgePart") and not d.CanCollide, "a snow cap is solid or not a wedge")
+			end
+			if d.Name == "SnowClump" or d.Name == "SnowDrift" then lumps += 1 end
+		end
+		assert(lumps == 0, `{lumps} snow blobs left`)
+		for tier = 1, 4 do
+			assert((caps[tostring(tier)] or 0) >= 8 * 13, `tier {tier} has {caps[tostring(tier)] or 0} snow wedges`)
+		end
+		local snow = 0
+		for _, fill in terrainFills do
+			if fill.material == roblox.Enum.Material.Snow then snow += 1 end
+		end
+		print(`  info  {snow} terrain snow mounds`)
+		assert(snow >= 40, "too few snow drifts")
 	end)
 
 	local saver, saverChar, saverRoot, saverHum = makePlayer("Saver", 4242)
-	local counter = bankModel:FindFirstChild("BankCounter").CFrame.Position
-	local atCounter = V3.new(counter.X, counter.Y + 0.5, counter.Z - 3)
+	-- The bank works from anywhere: out on the snow, say.
+	local atCounter = V3.new(0, 505, 120)
 
 	step("joining loads a new player's save and takes the lock", function()
 		players.PlayerAdded:Fire(saver)
@@ -1392,7 +1722,7 @@ if not runClient and not runBoot and workspace:FindFirstChild("Arena") then
 		assert(record and record.lock and record.lock.server, "the save was not locked")
 	end)
 
-	step("deposit, withdraw, and all, at the counter", function()
+	step("deposit, withdraw, and all, from anywhere", function()
 		place(saverRoot, atCounter)
 		time.setTotal(saver, 1000)
 		local msg, ok = bank.handle(saver, "deposit", 400)
@@ -1423,36 +1753,12 @@ if not runClient and not runBoot and workspace:FindFirstChild("Arena") then
 		assert(time.totalFor(saver) == 250 and time.bankFor(saver) == 750, "junk moved time")
 	end)
 
-	step("the bank refuses you away from the counter, off the plaza, or dead", function()
-		place(saverRoot, arenaService.spawnCFrame().Position)
-		local msg, ok = bank.handle(saver, "deposit", 10)
-		assert(not ok and msg:find("Walk up"), `on the dais: {msg}`)
-		place(saverRoot, V3.new(0, 503, 150))
-		_, ok = bank.handle(saver, "deposit", 10)
-		assert(not ok, "banked from the open snow")
-		place(saverRoot, atCounter)
-		saverHum.Health = 0
-		_, ok = bank.handle(saver, "deposit", 10)
-		assert(not ok, "a dead player banked")
-		saverHum.Health = 100
+	step("the bank refuses deposits while loading", function()
 		time.setLoading(saver, true)
-		msg, ok = bank.handle(saver, "deposit", 10)
+		local msg, ok = bank.handle(saver, "deposit", 10)
 		assert(not ok and msg:find("loading"), `while loading: {msg}`)
 		time.setLoading(saver, false)
 		assert(time.totalFor(saver) == 250 and time.bankFor(saver) == 750, "a refused request moved time")
-	end)
-
-	step("the counter's prompt opens the panel, but only up close", function()
-		local prompt = bankModel:FindFirstChild("BankCounter"):FindFirstChild("BankPrompt")
-		local service = game:GetService("ProximityPromptService")
-		local before = toldCount("BankOpen", "Saver")
-		place(saverRoot, atCounter)
-		service.PromptTriggered:Fire(prompt, saver)
-		assert(toldCount("BankOpen", "Saver") == before + 1, "panel not opened at the counter")
-		place(saverRoot, V3.new(0, 503, 150))
-		service.PromptTriggered:Fire(prompt, saver)
-		assert(toldCount("BankOpen", "Saver") == before + 1, "panel opened from far away")
-		place(saverRoot, atCounter)
 	end)
 
 	step("requests over the remote are answered, and spam is dropped", function()
@@ -1495,6 +1801,37 @@ if not runClient and not runBoot and workspace:FindFirstChild("Arena") then
 		local entry = lastFeed()
 		assert(entry and entry.stolen == 1234 and entry.killer == "Raider", "kill feed has no loot")
 		print(`  info  Raider took 1,234; Saver kept {time.bankFor(saver)} in the bank`)
+	end)
+
+	step("dying with nobody to blame still loses the time you carry", function()
+		-- The kill above cleared the last hit, so this death has no killer.
+		saverHum.Health = 100
+		saver.CharacterAdded:Fire(saverChar)
+		time.setTotal(saver, 777)
+		local bankBefore = time.bankFor(saver)
+		saverHum.Health = 0
+		saverHum.Died:Fire()
+		assert(time.totalFor(saver) == 0, `kept {time.totalFor(saver)} after a reset`)
+		assert(time.bankFor(saver) == bankBefore, "a reset touched the bank")
+	end)
+
+	step("no deposits for a few seconds after being hit; withdrawing is fine", function()
+		local fighter, fighterChar, fighterRoot, fighterHum = makePlayer("Fighter", 6262)
+		players.PlayerAdded:Fire(fighter)
+		dropShield(fighterChar)
+		place(fighterRoot, spot + V3.new(0, 3, -3))
+		time.setTotal(fighter, 300)
+		taskLib.wait(0.6)
+		overlapResult = { fighterRoot }
+		remotes:FindFirstChild("RequestSwing").OnServerEvent:Fire(raider, "Slash")
+		overlapResult = {}
+		assert(fighterHum.Health < 100 and fighterHum.Health > 0, "the swing did not land")
+		local msg, ok = bank.handle(fighter, "deposit", 100)
+		assert(not ok and msg:find("just hit"), `deposit mid-fight: {msg}`)
+		time.load(fighter, 0, 50) -- some time already in the bank
+		local _, okWithdraw = bank.handle(fighter, "withdraw", 10)
+		assert(okWithdraw, "could not withdraw mid-fight")
+		print(`  info  {msg}`)
 	end)
 
 	step("leaving mid-fight hands your carried time to the attacker", function()

@@ -6,12 +6,14 @@
 -- just because it matches something in this file. Prices in particular are
 -- re-read server-side on every purchase.
 
-export type SwordId = "Regular" | "Fire" | "Void"
+export type SwordId = "Regular" | "Fire" | "Void" | "Galaxy" | "Time" | "Owner"
 
 -- Crescent: both arms sweep toward the blade, like the classic Roblox sword.
 -- Twisted:  one arm sweeps toward the blade and the other toward the pommel.
 -- Cross:    a straight bar with short square quillons at each end.
-export type GuardStyle = "Crescent" | "Twisted" | "Cross"
+-- Clock:    a clock face at the centre, short straight quillons with gears.
+-- Wings:    layered feathers sweeping up toward the blade on each side.
+export type GuardStyle = "Crescent" | "Twisted" | "Cross" | "Clock" | "Wings"
 
 export type SwordStats = {
 	id: SwordId,
@@ -19,6 +21,8 @@ export type SwordStats = {
 	tagline: string,
 	-- Time needed to unlock. 0 means everyone owns it from the start.
 	cost: number,
+	-- Only the owner can hold it. Never sold, never saved as owned.
+	ownerOnly: boolean?,
 
 	slashDamage: number,
 	lungeDamage: number,
@@ -30,6 +34,9 @@ export type SwordStats = {
 	hitboxReach: number,
 
 	-- Optional effects. Applied server-side; nil means the sword lacks it.
+	-- No sword uses them at the moment: every sword hits the same, so a
+	-- dearer sword is a look, not an edge. Galaxy and Time only reach a
+	-- little further.
 	-- Burn: damage per second for a duration, refreshed rather than stacked.
 	burnDamagePerSecond: number?,
 	burnDuration: number?,
@@ -43,6 +50,10 @@ export type SwordStats = {
 	bladeReflectance: number,
 	-- The raised line down the middle of the blade.
 	ridgeColor: Color3,
+	ridgeMaterial: Enum.Material?,
+	-- The sharpened edges, a shade off the blade so they catch the eye.
+	edgeColor: Color3?,
+	edgeMaterial: Enum.Material?,
 	bladeLength: number,
 	-- Width at the guard, and where the point begins. The blade tapers
 	-- evenly between the two.
@@ -70,11 +81,26 @@ export type SwordStats = {
 	-- Void sword: pale cracks breaking across the blade, and dark wisps.
 	cracks: boolean?,
 	crackColor: Color3?,
+	-- Galaxy sword: tiny stars on both faces, and stardust.
+	stars: boolean?,
+	-- Time sword: tick marks across the blade, like a clock's.
+	ticks: boolean?,
+	-- Owner sword: a gem in the guard, golden sparkles, and the OWNER tag.
+	gemColor: Color3?,
+	sparkles: Color3?,
+	ownerTag: boolean?,
 }
 
 local function sword(stats: SwordStats): SwordStats
 	return table.freeze(stats)
 end
+
+export type OrbTier = {
+	name: string,
+	-- The smallest value with this colour.
+	from: number,
+	color: Color3,
+}
 
 export type ZoneKind = {
 	id: string,
@@ -123,6 +149,7 @@ return table.freeze({
 			bladeMaterial = Enum.Material.Metal,
 			bladeReflectance = 0.2,
 			ridgeColor = Color3.fromRGB(228, 232, 240),
+			edgeColor = Color3.fromRGB(222, 228, 238),
 			bladeLength = 3.6,
 			bladeWidth = 0.78,
 			tipWidth = 0.5,
@@ -142,20 +169,20 @@ return table.freeze({
 		sword({
 			id = "Fire",
 			displayName = "Fire Sword",
-			tagline = "Hits harder and sets them burning.",
+			tagline = "A blade that burns. Same power as the classic.",
 			cost = 500,
-			slashDamage = 38,
-			lungeDamage = 70,
-			slashCooldown = 0.6,
-			lungeCooldown = 1.3,
-			hitboxSize = Vector3.new(4.5, 5, 7.5),
-			hitboxReach = 3.75,
-			burnDamagePerSecond = 6,
-			burnDuration = 4,
-			bladeColor = Color3.fromRGB(132, 20, 26),
+			slashDamage = 25,
+			lungeDamage = 50,
+			slashCooldown = 0.5,
+			lungeCooldown = 1.1,
+			hitboxSize = Vector3.new(4, 5, 7),
+			hitboxReach = 3.5,
+			bladeColor = Color3.fromRGB(120, 18, 24),
 			bladeMaterial = Enum.Material.Metal,
 			bladeReflectance = 0.15,
-			ridgeColor = Color3.fromRGB(196, 40, 44),
+			ridgeColor = Color3.fromRGB(255, 112, 40),
+			ridgeMaterial = Enum.Material.Neon,
+			edgeColor = Color3.fromRGB(196, 46, 34),
 			bladeLength = 3.8,
 			bladeWidth = 0.8,
 			tipWidth = 0.48,
@@ -167,7 +194,7 @@ return table.freeze({
 			gripBandColor = Color3.fromRGB(118, 22, 28),
 			pommelStyle = "Ball",
 			pommelColor = Color3.fromRGB(196, 30, 38),
-			glowColor = Color3.fromRGB(255, 84, 40),
+			glowColor = nil,
 			trailColor = Color3.fromRGB(255, 120, 40),
 			flames = true,
 		}),
@@ -176,19 +203,19 @@ return table.freeze({
 		sword({
 			id = "Void",
 			displayName = "Void Sword",
-			tagline = "Fast, long reach, drains life on hit.",
+			tagline = "Cracked black steel. Same power as the classic.",
 			cost = 1500,
-			slashDamage = 34,
-			lungeDamage = 66,
-			slashCooldown = 0.35,
-			lungeCooldown = 0.9,
-			hitboxSize = Vector3.new(4, 5, 9.5),
-			hitboxReach = 4.75,
-			lifesteal = 0.35,
+			slashDamage = 25,
+			lungeDamage = 50,
+			slashCooldown = 0.5,
+			lungeCooldown = 1.1,
+			hitboxSize = Vector3.new(4, 5, 7),
+			hitboxReach = 3.5,
 			bladeColor = Color3.fromRGB(24, 24, 28),
 			bladeMaterial = Enum.Material.Metal,
 			bladeReflectance = 0.1,
 			ridgeColor = Color3.fromRGB(52, 52, 60),
+			edgeColor = Color3.fromRGB(58, 44, 84),
 			bladeLength = 4.3,
 			bladeWidth = 0.94,
 			tipWidth = 0.82,
@@ -204,6 +231,113 @@ return table.freeze({
 			trailColor = Color3.fromRGB(150, 90, 255),
 			cracks = true,
 			crackColor = Color3.fromRGB(240, 242, 248),
+		}),
+		-- Deep indigo with tiny stars on both faces, a violet glowing ridge
+		-- and a silver crescent guard. Reaches a little further.
+		sword({
+			id = "Galaxy",
+			displayName = "Galaxy Sword",
+			tagline = "Full of stars. A little more reach.",
+			cost = 3000,
+			slashDamage = 25,
+			lungeDamage = 50,
+			slashCooldown = 0.5,
+			lungeCooldown = 1.1,
+			hitboxSize = Vector3.new(4, 5, 8),
+			hitboxReach = 4,
+			bladeColor = Color3.fromRGB(30, 22, 74),
+			bladeMaterial = Enum.Material.SmoothPlastic,
+			bladeReflectance = 0.12,
+			ridgeColor = Color3.fromRGB(196, 150, 255),
+			ridgeMaterial = Enum.Material.Neon,
+			edgeColor = Color3.fromRGB(104, 66, 196),
+			edgeMaterial = Enum.Material.SmoothPlastic,
+			bladeLength = 3.7,
+			bladeWidth = 0.8,
+			tipWidth = 0.5,
+			tipLength = 1,
+			guardStyle = "Crescent",
+			guardColor = Color3.fromRGB(176, 170, 220),
+			gripLength = 1.2,
+			gripColor = Color3.fromRGB(34, 26, 70),
+			gripBandColor = Color3.fromRGB(120, 92, 200),
+			pommelStyle = "Ball",
+			pommelColor = Color3.fromRGB(176, 170, 220),
+			glowColor = nil,
+			trailColor = Color3.fromRGB(150, 120, 255),
+			stars = true,
+			gemColor = Color3.fromRGB(110, 230, 255),
+		}),
+		-- Polished brass with clock ticks down the blade and a clock face for
+		-- a guard. The most reach of any sword.
+		sword({
+			id = "Time",
+			displayName = "Time Sword",
+			tagline = "Ticks like a clock. The most reach.",
+			cost = 5500,
+			slashDamage = 25,
+			lungeDamage = 50,
+			slashCooldown = 0.5,
+			lungeCooldown = 1.1,
+			hitboxSize = Vector3.new(4, 5, 8.5),
+			hitboxReach = 4.25,
+			bladeColor = Color3.fromRGB(206, 170, 92),
+			bladeMaterial = Enum.Material.Metal,
+			bladeReflectance = 0.2,
+			ridgeColor = Color3.fromRGB(124, 88, 42),
+			edgeColor = Color3.fromRGB(244, 226, 172),
+			bladeLength = 3.7,
+			bladeWidth = 0.8,
+			tipWidth = 0.52,
+			tipLength = 0.95,
+			guardStyle = "Clock",
+			guardColor = Color3.fromRGB(196, 150, 64),
+			gripLength = 1.2,
+			gripColor = Color3.fromRGB(70, 44, 24),
+			gripBandColor = Color3.fromRGB(196, 150, 64),
+			pommelStyle = "Cap",
+			pommelColor = Color3.fromRGB(196, 150, 64),
+			glowColor = nil,
+			trailColor = Color3.fromRGB(255, 220, 130),
+			ticks = true,
+		}),
+		-- Only Nickibadbae23 holds this one: a pearl blade with glowing gold
+		-- edges, golden wings for a guard, a ruby at the heart, and the OWNER
+		-- tag floating over it. Hits like every other sword.
+		sword({
+			id = "Owner",
+			displayName = "Owner Sword",
+			tagline = "Only the owner holds this one.",
+			cost = 0,
+			ownerOnly = true,
+			slashDamage = 25,
+			lungeDamage = 50,
+			slashCooldown = 0.5,
+			lungeCooldown = 1.1,
+			hitboxSize = Vector3.new(4, 5, 7),
+			hitboxReach = 3.5,
+			bladeColor = Color3.fromRGB(242, 238, 228),
+			bladeMaterial = Enum.Material.SmoothPlastic,
+			bladeReflectance = 0.15,
+			ridgeColor = Color3.fromRGB(232, 186, 70),
+			edgeColor = Color3.fromRGB(255, 212, 96),
+			edgeMaterial = Enum.Material.Neon,
+			bladeLength = 3.8,
+			bladeWidth = 0.84,
+			tipWidth = 0.52,
+			tipLength = 1.05,
+			guardStyle = "Wings",
+			guardColor = Color3.fromRGB(232, 186, 70),
+			gripLength = 1.25,
+			gripColor = Color3.fromRGB(140, 18, 30),
+			gripBandColor = Color3.fromRGB(232, 186, 70),
+			pommelStyle = "Ball",
+			pommelColor = Color3.fromRGB(232, 186, 70),
+			glowColor = nil,
+			trailColor = Color3.fromRGB(255, 214, 110),
+			gemColor = Color3.fromRGB(230, 30, 50),
+			sparkles = Color3.fromRGB(255, 220, 120),
+			ownerTag = true,
 		}),
 	}) :: { SwordStats },
 
@@ -294,7 +428,43 @@ return table.freeze({
 				color = Color3.fromRGB(196, 110, 255),
 				deepColor = Color3.fromRGB(118, 36, 214),
 			}),
+			-- Rarer still: pitch black, anywhere on the snow, 15 seconds.
+			table.freeze({
+				id = "Black",
+				title = "10X TIME",
+				multiplier = 10,
+				chance = 0.02,
+				maxActive = 1,
+				lifetime = 15,
+				radius = 15,
+				band = table.freeze({ 0.38, 0.9 }),
+				apart = math.rad(135),
+				color = Color3.fromRGB(20, 20, 24),
+				deepColor = Color3.fromRGB(0, 0, 0),
+			}),
 		}) :: { ZoneKind },
+	}),
+
+	-- Time orbs: floating on the snow now and then. Walk into one to take the
+	-- time inside it. The colour says roughly how much.
+	ORBS = table.freeze({
+		ROLL_INTERVAL = 15,
+		CHANCE = 0.2,
+		MAX_ACTIVE = 4,
+		LIFETIME = 90,
+		MIN_VALUE = 50,
+		MAX_VALUE = 1500,
+		-- From the orb's centre, checked on the server when it is touched.
+		PICKUP_RANGE = 7,
+		-- Ascending: an orb takes the colour of the last tier its value
+		-- reaches.
+		TIERS = table.freeze({
+			table.freeze({ name = "Green", from = 0, color = Color3.fromRGB(96, 222, 120) }),
+			table.freeze({ name = "Blue", from = 200, color = Color3.fromRGB(80, 170, 255) }),
+			table.freeze({ name = "Purple", from = 400, color = Color3.fromRGB(176, 96, 255) }),
+			table.freeze({ name = "Gold", from = 750, color = Color3.fromRGB(255, 200, 60) }),
+			table.freeze({ name = "Red", from = 1200, color = Color3.fromRGB(255, 70, 80) }),
+		}) :: { OrbTier },
 	}),
 
 	-- Owner commands. Checked by UserId on the server: the username is looked
@@ -307,16 +477,29 @@ return table.freeze({
 		MAX_AMOUNT = 1e12,
 	}),
 
-	-- The bank on the plaza. Time you carry is taken by whoever kills you;
-	-- banked time is safe. You have to walk to the bank to use it, so you
-	-- cannot bank mid-fight.
+	-- The bank, opened from the BANK tab. Time you carry is lost when you die
+	-- (whoever killed you takes it); banked time is safe.
 	BANK = table.freeze({
-		-- How close you must stand to the bank counter, checked on the server.
-		RANGE = 16,
+		-- No deposits for this long after being hit, so you cannot bank your
+		-- way out of a fight you are losing.
+		COMBAT_LOCK = 10,
 		-- Smallest gap between two bank requests from one player.
 		MIN_REQUEST_GAP = 0.2,
 		-- Largest single deposit or withdrawal.
 		MAX_AMOUNT = 1e15,
+	}),
+
+	-- The SETTINGS tab.
+	SETTINGS = table.freeze({
+		FOV_MIN = 50,
+		FOV_MAX = 120,
+		FOV_DEFAULT = 70,
+		-- The auto clicker clicks at most this many times a second. It is the
+		-- same cap the server puts on everyone's swings, and each sword's
+		-- cooldown still applies, so it never swings faster than a quick
+		-- clicker could.
+		AUTO_CLICK_MAX_CPS = 8,
+		AUTO_CLICK_DEFAULT_CPS = 6,
 	}),
 
 	-- Saving. Carried time, banked time, kills, and owned swords are kept

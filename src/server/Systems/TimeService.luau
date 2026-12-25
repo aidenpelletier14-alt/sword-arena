@@ -4,9 +4,9 @@
 -- spent on unlocking swords. The safe plaza pays nothing, so leaving it is the
 -- price of earning.
 --
--- A player has two balances. Carried time is what you spend, and whoever
--- kills you takes all of it. Banked time is safe, but you have to walk to the
--- bank on the plaza to move it either way.
+-- A player has two balances. Carried time is what you spend, and you lose
+-- all of it when you die: whoever killed you takes it, and if nobody did, it
+-- is gone. Banked time is safe; the BANK tab moves time either way.
 --
 -- This system owns both balances. SwordService asks it to spend and to hand a
 -- victim's time to their killer, BankService asks it to move time between the
@@ -176,6 +176,18 @@ function TimeService.withdraw(player: Player, amount: number): boolean
 	setCarried(player, (totals[player] or 0) + whole)
 	notify(player)
 	return true
+end
+
+-- A death with nobody to credit -- a reset, a fall: the carried time is
+-- simply gone. Banked time is untouched. Returns how much was lost.
+function TimeService.loseAll(player: Player): number
+	local amount = math.floor(totals[player] or 0)
+	if amount <= 0 then
+		return 0
+	end
+	setCarried(player, 0)
+	notify(player)
+	return amount
 end
 
 -- A kill: the killer takes every second the victim was carrying. Banked time

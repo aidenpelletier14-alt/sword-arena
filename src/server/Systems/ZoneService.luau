@@ -49,6 +49,7 @@ local WHERE: { [string]: string } = {
 	Gold = "by the candy canes",
 	Red = "out among the trees",
 	Purple = "somewhere on the snow",
+	Black = "somewhere on the snow",
 }
 
 --------------------------------------------------------------------------------
@@ -112,9 +113,9 @@ local function part(
 	return p
 end
 
-local function stroke(label: TextLabel, thickness: number)
+local function stroke(label: TextLabel, thickness: number, color: Color3?)
 	local outline = Instance.new("UIStroke")
-	outline.Color = Color3.fromRGB(30, 18, 10)
+	outline.Color = color or Color3.fromRGB(30, 18, 10)
 	outline.Thickness = thickness
 	outline.Transparency = 0.1
 	outline.Parent = label
@@ -123,56 +124,69 @@ end
 local function buildZone(kind: ZoneKind, center: Vector3): (Model, TextLabel)
 	local model = Instance.new("Model")
 	model.Name = `{kind.id}TimeZone`
+	model:SetAttribute("ZoneKind", kind.id)
 
 	local radius = kind.radius
-	local floor = center + Vector3.new(0, 0.18, 0)
+	local floor = center + Vector3.new(0, 0.16, 0)
+	-- The black zone needs light lettering and a darker tint to read.
+	local dark = kind.color.R + kind.color.G + kind.color.B < 0.4
 
-	-- The ring: three arcs with small gaps, like a target marker, each arc a
-	-- run of short neon bars laid along the circle. More bars on a bigger ring
-	-- keep it round.
-	local arcs = 3
-	local gap = math.rad(14)
-	local perArc = math.max(10, math.floor(radius * 1.4))
-	local arcSpan = (math.pi * 2) / arcs - gap
-	local band = 1.2 + radius * 0.06
-	for arc = 0, arcs - 1 do
-		local start = arc * (math.pi * 2) / arcs + gap / 2
-		for step = 0, perArc - 1 do
-			local a0 = start + step / perArc * arcSpan
-			local a1 = start + (step + 1) / perArc * arcSpan
-			local p0 = floor + Vector3.new(math.cos(a0) * radius, 0, math.sin(a0) * radius)
-			local p1 = floor + Vector3.new(math.cos(a1) * radius, 0, math.sin(a1) * radius)
-			part(
-				"RingArc",
-				Vector3.new(band, 0.24, (p1 - p0).Magnitude + 0.1),
-				CFrame.lookAt((p0 + p1) / 2, p1),
-				kind.color,
-				model
-			)
-		end
+	-- The edge: one thin, unbroken ring.
+	local segments = math.max(28, math.floor(radius * 2.6))
+	for step = 0, segments - 1 do
+		local a0 = step / segments * math.pi * 2
+		local a1 = (step + 1) / segments * math.pi * 2
+		local p0 = floor + Vector3.new(math.cos(a0) * radius, 0, math.sin(a0) * radius)
+		local p1 = floor + Vector3.new(math.cos(a1) * radius, 0, math.sin(a1) * radius)
+		part(
+			"Ring",
+			Vector3.new(0.5, 0.14, (p1 - p0).Magnitude + 0.04),
+			CFrame.lookAt((p0 + p1) / 2, p1),
+			kind.color,
+			model
+		)
 	end
 
-	-- A soft halo filling the ring, so the area reads as a zone and not just
-	-- an outline.
-	local halo = part(
-		"Halo",
-		Vector3.new(0.1, radius * 2 + 1.5, radius * 2 + 1.5),
-		CFrame.new(floor - Vector3.new(0, 0.06, 0)) * CFrame.Angles(0, 0, math.rad(90)),
-		kind.deepColor,
+	-- A soft tint over the snow inside, so the area reads as a zone. Plain
+	-- plastic, not neon, and no light: tinted, not glowing.
+	local fill = part(
+		"Fill",
+		Vector3.new(0.06, radius * 2, radius * 2),
+		CFrame.new(floor - Vector3.new(0, 0.05, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+		kind.color,
 		model
 	)
-	halo.Transparency = 0.8
-	local haloShape = Instance.new("SpecialMesh")
-	haloShape.MeshType = Enum.MeshType.Cylinder
-	haloShape.Parent = halo
+	fill.Material = Enum.Material.SmoothPlastic
+	fill.Shape = Enum.PartType.Cylinder
+	-- The black zone is black: a near-solid floor, not a grey tint.
+	fill.Transparency = if dark then 0.12 else 0.8
 
-	local light = Instance.new("PointLight")
-	light.Color = kind.color
-	light.Brightness = 3
-	light.Range = math.min(60, radius * 3)
-	light.Parent = halo
+	-- The part that circles: a ring of dashes just inside the edge. Each
+	-- client spins it slowly (WorldController), so it moves smoothly without
+	-- the server sending every frame.
+	local spinner = Instance.new("Model")
+	spinner.Name = "Spinner"
+	spinner:SetAttribute("SpinCenter", floor)
+	spinner:SetAttribute("SpinSpeed", 0.5)
+	spinner.Parent = model
+	local dashes = 14
+	local inner = radius - 1.4
+	for index = 0, dashes - 1 do
+		local a = index / dashes * math.pi * 2
+		local half = (math.pi / dashes) * 0.55
+		local p0 = floor + Vector3.new(math.cos(a - half) * inner, 0, math.sin(a - half) * inner)
+		local p1 = floor + Vector3.new(math.cos(a + half) * inner, 0, math.sin(a + half) * inner)
+		part(
+			"Dash",
+			Vector3.new(0.42, 0.12, (p1 - p0).Magnitude),
+			CFrame.lookAt((p0 + p1) / 2, p1),
+			kind.color,
+			spinner
+		)
+	end
 
-	-- Sparkles rising out of the zone.
+	-- A few sparkles rising out of it. A visual effect: Settings can turn
+	-- them off.
 	local emitter = part(
 		"Sparkles",
 		Vector3.new(radius * 1.6, 0.2, radius * 1.6),
@@ -183,21 +197,22 @@ local function buildZone(kind: ZoneKind, center: Vector3): (Model, TextLabel)
 	emitter.Transparency = 1
 
 	local sparkles = Instance.new("ParticleEmitter")
-	sparkles.Rate = 10 + radius * 1.5
-	sparkles.Lifetime = NumberRange.new(1.2, 2.4)
-	sparkles.Speed = NumberRange.new(2, 4.5)
+	sparkles.Rate = 3 + radius * 0.3
+	sparkles.Lifetime = NumberRange.new(1.2, 2.2)
+	sparkles.Speed = NumberRange.new(1.5, 3.5)
 	sparkles.EmissionDirection = Enum.NormalId.Top
 	sparkles.SpreadAngle = Vector2.new(8, 8)
 	sparkles.Size = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.32),
+		NumberSequenceKeypoint.new(0, 0.22),
 		NumberSequenceKeypoint.new(1, 0),
 	})
 	sparkles.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0),
+		NumberSequenceKeypoint.new(0, 0.1),
 		NumberSequenceKeypoint.new(1, 1),
 	})
 	sparkles.Color = ColorSequence.new(kind.color)
-	sparkles.LightEmission = 1
+	sparkles.LightEmission = if dark then 0 else 0.6
+	sparkles:SetAttribute("VisualEffect", true)
 	sparkles.Parent = emitter
 
 	-- The sign: an hourglass, a big gradient title, and a countdown.
@@ -224,7 +239,7 @@ local function buildZone(kind: ZoneKind, center: Vector3): (Model, TextLabel)
 	icon.Size = UDim2.fromScale(1, 0.3)
 	icon.Font = Enum.Font.GothamBold
 	icon.TextScaled = true
-	icon.TextColor3 = kind.color
+	icon.TextColor3 = if dark then Color3.fromRGB(235, 235, 240) else kind.color
 	icon.Text = "⏳"
 	icon.Parent = sign
 
@@ -238,11 +253,14 @@ local function buildZone(kind: ZoneKind, center: Vector3): (Model, TextLabel)
 	title.TextColor3 = Color3.new(1, 1, 1)
 	title.Text = `{kind.title} ZONE`
 	title.Parent = sign
-	stroke(title, 3)
+	stroke(title, 3, if dark then Color3.fromRGB(235, 235, 240) else nil)
 
 	-- Light at the top fading to the deep colour, like the reference signs.
+	-- The black zone is black all the way down, outlined in white.
 	local gradient = Instance.new("UIGradient")
-	gradient.Color = ColorSequence.new(kind.color, kind.deepColor)
+	gradient.Color = if dark
+		then ColorSequence.new(Color3.fromRGB(60, 60, 68), kind.deepColor)
+		else ColorSequence.new(kind.color, kind.deepColor)
 	gradient.Rotation = 90
 	gradient.Parent = title
 

@@ -202,9 +202,13 @@ local function cone(
 	turn: number,
 	color: Color3,
 	material: Enum.Material,
-	parent: Instance
+	parent: Instance,
+	-- How wide each wedge is. By default just wide enough to close the cone
+	-- at its base; snow on a tier passes the tier's own width so its wedges
+	-- line up with the branches under them.
+	wedgeWidth: number?
 )
-	local width = 2 * radius * math.tan(math.pi / sides) + 0.04
+	local width = wedgeWidth or (2 * radius * math.tan(math.pi / sides) + 0.04)
 	for side = 1, sides do
 		local angle = turn + (side - 0.5) / sides * math.pi * 2
 		local out = Vector3.new(math.cos(angle), 0, math.sin(angle))
@@ -223,14 +227,15 @@ local function cone(
 	end
 end
 
--- A lump of snow: a flattened sphere.
-local function snowClump(position: Vector3, size: Vector3, parent: Instance)
-	local clump =
-		makePart("SnowClump", size, CFrame.new(position), SNOW, Enum.Material.Snow, parent)
-	clump.CanCollide = false
-	local shape = Instance.new("SpecialMesh")
-	shape.MeshType = Enum.MeshType.Sphere
-	shape.Parent = clump
+-- A mound of real terrain snow: a ball of Snow sunk into the floor so only a
+-- smooth, low cap shows. Terrain blends into itself, so overlapping mounds
+-- run together like drifted snow, which parts never do.
+local function snowMound(at: Vector3, radius: number, rise: number)
+	local terrain = workspace:FindFirstChildOfClass("Terrain")
+	if not terrain then
+		return
+	end
+	terrain:FillBall(at - Vector3.new(0, radius - rise, 0), radius, Enum.Material.Snow)
 end
 
 -- A round post in red and white. The stripes are short wider rings, each
@@ -310,21 +315,19 @@ end
 local function buildFloor(folder: Folder)
 	makeDisc("ArenaFloor", ARENA.RADIUS, CENTER.Y, 4, folder)
 
-	-- Drifts: low flattened mounds so the snowfield is not a flat plate.
+	-- Drifts: low banks of terrain snow, each a few mounds running together,
+	-- so the snowfield is not a flat plate.
+	local terrain = workspace:FindFirstChildOfClass("Terrain")
+	if terrain then
+		terrain:SetMaterialColor(Enum.Material.Snow, SNOW)
+	end
 	for index = 1, 10 do
 		local spot = around(ARENA.RADIUS * (0.45 + (index % 3) * 0.13), index + 0.3, 10)
-		local mound = makePart(
-			"SnowDrift",
-			Vector3.new(14, 3, 10),
-			CFrame.new(spot) * CFrame.Angles(0, index * 0.9, 0),
-			SNOW,
-			Enum.Material.Snow,
-			folder
-		)
-		local shape = Instance.new("SpecialMesh")
-		shape.MeshType = Enum.MeshType.Sphere
-		shape.Parent = mound
-		mound.CanCollide = false
+		local along = Vector3.new(math.cos(index * 0.9), 0, math.sin(index * 0.9))
+		local top = Vector3.new(spot.X, FLOOR_TOP, spot.Z)
+		snowMound(top, 7, 1.6)
+		snowMound(top + along * 6, 5.5, 1.1)
+		snowMound(top - along * 5, 5, 0.9)
 	end
 end
 
@@ -366,17 +369,24 @@ local function buildPine(base: Vector3, scale: number, decorated: boolean, folde
 			folder
 		)
 
-		-- Snow on three of the branch tips, at the cone's corners.
-		for clump = 1, 3 do
-			local angle = turn + (clump * 3) / sides * math.pi * 2
-			local reach = radius / math.cos(math.pi / sides) * 0.96
-			snowClump(
-				tierBase
-					+ Vector3.new(math.cos(angle) * reach, 0.3 * scale, math.sin(angle) * reach),
-				Vector3.new(1.6, 0.7, 1.6) * scale,
-				folder
-			)
-		end
+		-- Snow lying on the branches: a white cone with the same slope as the
+		-- tier, sitting just above it and stopping short of the edge, so a
+		-- fringe of green branch tips shows beneath it. Its wedges are as wide
+		-- as the tier's, so each lies squarely on the one beneath; narrower
+		-- ones let the neighbouring branches poke through in V shapes.
+		local cover = 0.82
+		cone(
+			`PineSnow{index}`,
+			tierBase + Vector3.new(0, (1 - cover) * height + 0.14 * scale, 0),
+			radius * cover,
+			height * cover,
+			sides,
+			turn,
+			SNOW,
+			Enum.Material.Snow,
+			folder,
+			2 * radius * math.tan(math.pi / sides) + 0.04
+		)
 
 		if decorated then
 			-- Baubles sit just proud of the cone's surface, partway up.
@@ -427,6 +437,9 @@ local function buildPine(base: Vector3, scale: number, decorated: boolean, folde
 		shine.Range = 12 * scale
 		shine.Parent = heart
 	end
+
+	-- Snow banked round the foot of the trunk.
+	snowMound(base, 4.5 * scale, 0.9 * scale)
 
 	table.insert(pines, { position = base, radius = 5.4 * scale })
 end
@@ -788,7 +801,15 @@ local function buildBench(base: Vector3, facing: number, folder: Instance)
 		folder
 	)
 	back.CanCollide = false
-	snowClump((frame * CFrame.new(1.2, 1.85, 0)).Position, Vector3.new(1.8, 0.3, 1.1), folder)
+	local seatSnow = makePart(
+		"BenchSnow",
+		Vector3.new(1.8, 0.14, 0.9),
+		frame * CFrame.new(1.2, 1.78, 0),
+		SNOW,
+		Enum.Material.Snow,
+		folder
+	)
+	seatSnow.CanCollide = false
 end
 
 -- A snowman: three balls of snow, coal eyes and buttons, a carrot nose, a top
@@ -973,18 +994,20 @@ local function buildPlaza(folder: Folder)
 		)
 		snow.CanCollide = false
 	end
+	-- Snow drifted up against the kerb at each corner: a bank round the
+	-- corner and a tail along each side, all terrain, so they run together.
 	for _, corner in
 		{ Vector2.new(1, 1), Vector2.new(1, -1), Vector2.new(-1, 1), Vector2.new(-1, -1) }
 	do
-		snowClump(
-			Vector3.new(
-				CENTER.X + corner.X * (PLAZA_HALF + 1.5),
-				PLAZA_TOP + 0.2,
-				CENTER.Z + corner.Y * (PLAZA_HALF + 1.5)
-			),
-			Vector3.new(6, 2.4, 6),
-			folder
-		)
+		local out = PLAZA_HALF + 3.4
+		local function at(x: number, z: number): Vector3
+			return Vector3.new(CENTER.X + corner.X * x, FLOOR_TOP, CENTER.Z + corner.Y * z)
+		end
+		snowMound(at(out, out), 4.6, 1.5)
+		snowMound(at(out - 0.4, PLAZA_HALF - 4), 4, 1.1)
+		snowMound(at(PLAZA_HALF - 4, out - 0.4), 4, 1.1)
+		snowMound(at(out - 0.8, PLAZA_HALF - 10), 3.4, 0.7)
+		snowMound(at(PLAZA_HALF - 10, out - 0.8), 3.4, 0.7)
 	end
 
 	-- A gate in the middle of each side.
@@ -1244,6 +1267,8 @@ local function buildSnowfall(folder: Folder)
 	snow.RotSpeed = NumberRange.new(-40, 40)
 	snow.EmissionDirection = Enum.NormalId.Bottom
 	snow.Acceleration = Vector3.new(2, -5, 1)
+	-- A visual effect: Settings can turn the snowfall off.
+	snow:SetAttribute("VisualEffect", true)
 	snow.Parent = sky
 end
 
@@ -1408,7 +1433,7 @@ end
 -- exist.
 function ArenaService.podiumCFrames(count: number): { CFrame }
 	local spots: { CFrame } = {}
-	local spacing = 18
+	local spacing = 11
 	local z = -PLAZA_HALF + 9
 
 	for index = 1, count do
@@ -1418,14 +1443,6 @@ function ArenaService.podiumCFrames(count: number): { CFrame }
 	end
 
 	return spots
-end
-
--- The bank's floor spot: on the south side of the plaza, left of the gate,
--- facing the spawn. BankService builds it, because it is the system that
--- knows what a bank does.
-function ArenaService.bankCFrame(): CFrame
-	local position = Vector3.new(CENTER.X - 16, PLAZA_TOP, CENTER.Z + PLAZA_HALF - 9)
-	return CFrame.lookAt(position, position + Vector3.new(0, 0, -1))
 end
 
 function ArenaService.arenaFolder(): Instance?

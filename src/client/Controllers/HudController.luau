@@ -48,7 +48,6 @@ local requestSword: RemoteEvent
 
 local zoneLabel: TextLabel
 local timeLabel: TextLabel
-local bankLabel: TextLabel
 local multiplierLabel: TextLabel
 local noticeLabel: TextLabel
 local feedFrame: Frame
@@ -104,7 +103,7 @@ end
 -- An upright sword drawn from four rectangles. `holder` is expected to be
 -- roughly square; everything inside is positioned in scale so it survives any
 -- size the layout gives it.
-local function drawSword(holder: Frame, blade: Color3, guard: Color3, grip: Color3, glow: Color3?)
+local function drawSword(holder: Frame, blade: Color3, guard: Color3, grip: Color3)
 	local bladeFrame = block("Blade", holder, blade)
 	bladeFrame.AnchorPoint = Vector2.new(0.5, 0)
 	bladeFrame.Position = UDim2.fromScale(0.5, 0.04)
@@ -140,16 +139,57 @@ local function drawSword(holder: Frame, blade: Color3, guard: Color3, grip: Colo
 	pommel.Position = UDim2.fromScale(0.5, 0.96)
 	pommel.Size = UDim2.fromScale(0.26, 0.09)
 	corner(pommel, 4)
+end
 
-	if glow then
-		local aura = block("Aura", holder, glow)
-		aura.AnchorPoint = Vector2.new(0.5, 0)
-		aura.Position = UDim2.fromScale(0.5, 0.02)
-		aura.Size = UDim2.fromScale(0.34, 0.62)
-		aura.BackgroundTransparency = 0.74
-		aura.ZIndex = bladeFrame.ZIndex - 1
-		corner(aura, 6)
-	end
+-- A 3D picture of the real sword, from the models the server keeps in
+-- ReplicatedStorage. Blade up and to the right, the flat of it facing you.
+local function swordIcon(parent: Instance, id: string): ViewportFrame
+	local view = Instance.new("ViewportFrame")
+	view.Name = "Icon"
+	view.BackgroundColor3 = Color3.fromRGB(22, 26, 38)
+	view.BorderSizePixel = 0
+	view.Ambient = Color3.fromRGB(150, 150, 165)
+	view.LightColor = Color3.fromRGB(255, 250, 240)
+	view.LightDirection = Vector3.new(-0.4, -1, -0.6)
+	view.Parent = parent
+	corner(view, 8)
+
+	local camera = Instance.new("Camera")
+	camera.FieldOfView = 30
+	camera.Parent = view
+	view.CurrentCamera = camera
+
+	task.spawn(function()
+		-- The server makes the models when it starts; a client can get here
+		-- first, so wait a little.
+		local ok, folder = pcall(function(): Instance?
+			return ReplicatedStorage:WaitForChild("SwordModels", 30)
+		end)
+		local template = if ok and folder then folder:FindFirstChild(id) else nil
+		if not template or not template:IsA("Model") then
+			return
+		end
+		local model = template:Clone()
+		local front = model:GetAttribute("FrontZ")
+		local back = model:GetAttribute("BackZ")
+		if typeof(front) ~= "number" or typeof(back) ~= "number" then
+			return
+		end
+		local middle = (front + back) / 2
+		-- The blade runs along the model's -Z; this turns it to point up and
+		-- right, with the flat toward the camera, and puts its middle at the
+		-- origin.
+		local diagonal =
+			CFrame.fromMatrix(Vector3.zero, Vector3.new(0, 0, 1), Vector3.new(-0.7071, 0.7071, 0))
+		model:PivotTo(diagonal * CFrame.new(0, 0, -middle))
+		model.Parent = view
+
+		local fit = (back - front) * 0.8
+		local distance = fit / (2 * math.tan(math.rad(camera.FieldOfView / 2)))
+		camera.CFrame = CFrame.lookAt(Vector3.new(0, 0, distance), Vector3.zero)
+	end)
+
+	return view
 end
 
 local function formatTime(value: number): string
@@ -167,7 +207,7 @@ local function buildShop(gui: ScreenGui)
 	local holder = block("SwordShop", gui, INK.panel)
 	holder.AnchorPoint = Vector2.new(1, 0.5)
 	holder.Position = SHOP_SHUT_POSITION
-	holder.Size = UDim2.fromScale(0.21, 0.46)
+	holder.Size = UDim2.fromScale(0.24, 0.62)
 	holder.BackgroundTransparency = 0.1
 	holder.Visible = false
 	corner(holder, 12)
@@ -198,7 +238,7 @@ local function buildShop(gui: ScreenGui)
 	header.Name = "Header"
 	header.BackgroundTransparency = 1
 	header.LayoutOrder = 0
-	header.Size = UDim2.fromScale(1, 0.13)
+	header.Size = UDim2.new(1, 0, 0, 34)
 	header.Parent = holder
 
 	local glyph = Instance.new("Frame")
@@ -208,7 +248,7 @@ local function buildShop(gui: ScreenGui)
 	glyph.Position = UDim2.fromScale(0.02, 0.5)
 	glyph.Size = UDim2.new(0, 26, 0, 26)
 	glyph.Parent = header
-	drawSword(glyph, INK.gold, Color3.fromRGB(120, 92, 40), Color3.fromRGB(52, 55, 64), nil)
+	drawSword(glyph, INK.gold, Color3.fromRGB(120, 92, 40), Color3.fromRGB(52, 55, 64))
 
 	local title = label("Title", header)
 	title.AnchorPoint = Vector2.new(0, 0.5)
@@ -241,37 +281,53 @@ local function buildShop(gui: ScreenGui)
 	rule.Size = UDim2.new(1, 0, 0, 1)
 	rule.BackgroundTransparency = 0.5
 
+	local list = Instance.new("ScrollingFrame")
+	list.Name = "List"
+	list.LayoutOrder = 2
+	list.Size = UDim2.new(1, 0, 1, -52)
+	list.BackgroundTransparency = 1
+	list.BorderSizePixel = 0
+	list.ScrollBarThickness = 4
+	list.ScrollBarImageColor3 = INK.panelEdge
+	list.CanvasSize = UDim2.new()
+	list.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	list.Parent = holder
+
+	local listLayout = Instance.new("UIListLayout")
+	listLayout.FillDirection = Enum.FillDirection.Vertical
+	listLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	listLayout.Padding = UDim.new(0, 8)
+	listLayout.Parent = list
+
 	for index, stats in Config.SWORDS do
 		local button = Instance.new("TextButton")
 		button.Name = stats.id
-		button.LayoutOrder = index + 1
-		button.Size = UDim2.fromScale(1, 0.25)
+		button.LayoutOrder = index
+		button.Size = UDim2.new(1, -8, 0, 78)
 		button.BackgroundColor3 = INK.row
 		button.BorderSizePixel = 0
 		button.AutoButtonColor = true
 		button.Text = ""
-		button.Parent = holder
+		-- The owner's sword is listed for the owner only.
+		button.Visible = not stats.ownerOnly
+		button.Parent = list
 		corner(button, 8)
 
-		local icon = Instance.new("Frame")
-		icon.Name = "Icon"
-		icon.BackgroundTransparency = 1
+		local icon = swordIcon(button, stats.id)
 		icon.AnchorPoint = Vector2.new(0, 0.5)
-		icon.Position = UDim2.new(0, 8, 0.5, 0)
-		icon.Size = UDim2.new(0.22, 0, 0.84, 0)
-		icon.Parent = button
-		drawSword(icon, stats.bladeColor, stats.guardColor, stats.gripColor, stats.glowColor)
+		icon.Position = UDim2.new(0, 6, 0.5, 0)
+		icon.Size = UDim2.new(0, 66, 0, 66)
 
 		local name = label("Name", button)
 		name.AnchorPoint = Vector2.new(0, 0)
-		name.Position = UDim2.new(0.26, 0, 0, 6)
-		name.Size = UDim2.new(0.72, -8, 0.3, 0)
+		name.Position = UDim2.new(0, 80, 0, 7)
+		name.Size = UDim2.new(1, -88, 0, 22)
 		name.TextXAlignment = Enum.TextXAlignment.Left
 		name.Text = stats.displayName
 
 		local tagline = label("Tagline", button)
-		tagline.Position = UDim2.new(0.26, 0, 0.36, 0)
-		tagline.Size = UDim2.new(0.72, -8, 0.26, 0)
+		tagline.Position = UDim2.new(0, 80, 0, 31)
+		tagline.Size = UDim2.new(1, -88, 0, 16)
 		tagline.TextXAlignment = Enum.TextXAlignment.Left
 		tagline.Font = Enum.Font.Gotham
 		tagline.TextColor3 = INK.dim
@@ -279,8 +335,8 @@ local function buildShop(gui: ScreenGui)
 
 		local status = label("Status", button)
 		status.AnchorPoint = Vector2.new(0, 1)
-		status.Position = UDim2.new(0.26, 0, 1, -6)
-		status.Size = UDim2.new(0.72, -8, 0.28, 0)
+		status.Position = UDim2.new(0, 80, 1, -7)
+		status.Size = UDim2.new(1, -88, 0, 18)
 		status.TextXAlignment = Enum.TextXAlignment.Left
 		status.TextColor3 = INK.gold
 		status.Text = if stats.cost > 0 then `{formatTime(stats.cost)} time` else "Owned"
@@ -293,15 +349,95 @@ local function buildShop(gui: ScreenGui)
 
 		rows[stats.id] = { button = button, status = status, stats = stats }
 	end
+
+	-- The owner's row appears once the server says this player is the owner.
+	local function showOwnerRows()
+		local owner = player:GetAttribute("IsOwner") == true
+		for _, row in rows do
+			if row.stats.ownerOnly then
+				row.button.Visible = owner
+			end
+		end
+	end
+	showOwnerRows()
+	player:GetAttributeChangedSignal("IsOwner"):Connect(showOwnerRows)
 end
 
--- A tab on the right edge. The shop is hidden until it is clicked, so the
--- screen is clear while fighting.
+-- Where each tab sits on the right edge, top to bottom.
+HudController.TAB_Y = table.freeze({
+	Owner = 0.32,
+	Bank = 0.41,
+	Swords = 0.5,
+	Settings = 0.59,
+})
+
+-- A tab on the right edge, styled like the others: an icon and a word.
+function HudController.makeTab(
+	parent: Instance,
+	name: string,
+	icon: string,
+	caption: string,
+	y: number,
+	accent: Color3
+): TextButton
+	local button = Instance.new("TextButton")
+	button.Name = name
+	button.AnchorPoint = Vector2.new(1, 0.5)
+	button.Position = UDim2.fromScale(0.99, y)
+	button.Size = UDim2.fromScale(0.095, 0.075)
+	button.BackgroundColor3 = INK.panel
+	button.BackgroundTransparency = 0.1
+	button.BorderSizePixel = 0
+	button.AutoButtonColor = true
+	button.Text = ""
+	button.Parent = parent
+	corner(button, 10)
+
+	local edge = Instance.new("UIStroke")
+	edge.Color = accent
+	edge.Thickness = 1.5
+	edge.Transparency = 0.3
+	edge.Parent = button
+
+	local glyph = label("Icon", button)
+	glyph.AnchorPoint = Vector2.new(0, 0.5)
+	glyph.Position = UDim2.fromScale(0.06, 0.5)
+	glyph.Size = UDim2.fromScale(0.3, 0.7)
+	glyph.TextXAlignment = Enum.TextXAlignment.Center
+	glyph.Text = icon
+
+	local text = label("Text", button)
+	text.AnchorPoint = Vector2.new(0, 0.5)
+	text.Position = UDim2.fromScale(0.4, 0.5)
+	text.Size = UDim2.fromScale(0.56, 0.48)
+	text.TextXAlignment = Enum.TextXAlignment.Left
+	text.Text = caption
+	return button
+end
+
+-- Panels that open from the tabs. Opening one closes the rest, so they never
+-- pile up on screen.
+local panels: { [string]: (boolean) -> () } = {}
+
+function HudController.registerPanel(name: string, setOpen: (boolean) -> ())
+	panels[name] = setOpen
+end
+
+function HudController.closeOtherPanels(name: string)
+	for other, setOpen in panels do
+		if other ~= name then
+			setOpen(false)
+		end
+	end
+end
+
+-- The SWORDS tab. The shop is hidden until it is clicked, so the screen is
+-- clear while fighting.
 local function buildShopToggle(gui: ScreenGui)
 	local button = Instance.new("TextButton")
 	button.Name = "SwordsTab"
 	button.AnchorPoint = Vector2.new(1, 0.5)
-	button.Position = UDim2.fromScale(0.99, 0.5)
+	button.Position = UDim2.fromScale(0.99, HudController.TAB_Y.Swords)
 	button.Size = UDim2.fromScale(0.095, 0.075)
 	button.BackgroundColor3 = INK.panel
 	button.BackgroundTransparency = 0.1
@@ -324,7 +460,7 @@ local function buildShopToggle(gui: ScreenGui)
 	glyph.Position = UDim2.fromScale(0.08, 0.5)
 	glyph.Size = UDim2.new(0.3, 0, 0.78, 0)
 	glyph.Parent = button
-	drawSword(glyph, INK.gold, Color3.fromRGB(120, 92, 40), Color3.fromRGB(52, 55, 64), nil)
+	drawSword(glyph, INK.gold, Color3.fromRGB(120, 92, 40), Color3.fromRGB(52, 55, 64))
 
 	local text = label("Text", button)
 	text.AnchorPoint = Vector2.new(0, 0.5)
@@ -340,21 +476,15 @@ local function buildShopToggle(gui: ScreenGui)
 	shopToggle = button
 end
 
-local shopListeners: { () -> () } = {}
-
--- Lets another panel on the right edge close itself when the shop opens.
-function HudController.onShopOpened(listener: () -> ())
-	table.insert(shopListeners, listener)
-end
-
 function HudController.setShopOpen(open: boolean)
+	if not open and not shopOpen then
+		return
+	end
 	shopOpen = open
 	shopToggle.Visible = not open
 
 	if open then
-		for _, listener in shopListeners do
-			task.spawn(listener)
-		end
+		HudController.closeOtherPanels("Shop")
 		shopPanel.Visible = true
 		shopPanel.Position = SHOP_SHUT_POSITION
 		TweenService:Create(
@@ -393,6 +523,10 @@ local function refreshShop(snapshot: Types.PlayerSnapshot)
 			row.button.BackgroundColor3 = INK.rowEquipped
 			row.status.Text = "EQUIPPED"
 			row.status.TextColor3 = INK.good
+		elseif row.stats.ownerOnly then
+			row.button.BackgroundColor3 = INK.row
+			row.status.Text = "Owner only · tap to equip"
+			row.status.TextColor3 = INK.gold
 		elseif isOwned then
 			row.button.BackgroundColor3 = INK.row
 			row.status.Text = "Tap to equip"
@@ -503,32 +637,9 @@ local function buildTop(gui: ScreenGui)
 	multiplierLabel.Visible = false
 	outline(multiplierLabel, Color3.fromRGB(40, 24, 10), 1.5)
 
-	-- What is safe in the bank, under what you carry. Carried time is taken
-	-- by whoever kills you; banked time is not.
-	local bankPill = block("BankPanel", gui, Color3.fromRGB(18, 22, 36))
-	bankPill.AnchorPoint = Vector2.new(0.5, 0)
-	bankPill.Position = UDim2.fromScale(0.5, 0.108)
-	bankPill.Size = UDim2.fromScale(0.13, 0.032)
-	bankPill.BackgroundTransparency = 0.15
-	corner(bankPill, 20)
-	local bankRing = Instance.new("UIStroke")
-	bankRing.Color = Color3.fromRGB(120, 200, 150)
-	bankRing.Thickness = 1.5
-	bankRing.Transparency = 0.3
-	bankRing.Parent = bankPill
-
-	bankLabel = label("Bank", bankPill)
-	bankLabel.AnchorPoint = Vector2.new(0.5, 0.5)
-	bankLabel.Position = UDim2.fromScale(0.5, 0.5)
-	bankLabel.Size = UDim2.fromScale(0.9, 0.78)
-	bankLabel.Font = Enum.Font.GothamBold
-	bankLabel.TextXAlignment = Enum.TextXAlignment.Center
-	bankLabel.TextColor3 = Color3.fromRGB(150, 230, 175)
-	bankLabel.Text = "🏦 BANK  0"
-
 	zoneLabel = label("Zone", gui)
 	zoneLabel.AnchorPoint = Vector2.new(0.5, 0)
-	zoneLabel.Position = UDim2.fromScale(0.5, 0.146)
+	zoneLabel.Position = UDim2.fromScale(0.5, 0.112)
 	zoneLabel.Size = UDim2.fromScale(0.16, 0.034)
 	zoneLabel.Font = Enum.Font.FredokaOne
 	zoneLabel.TextXAlignment = Enum.TextXAlignment.Center
@@ -537,7 +648,7 @@ local function buildTop(gui: ScreenGui)
 
 	noticeLabel = label("Notice", gui)
 	noticeLabel.AnchorPoint = Vector2.new(0.5, 0)
-	noticeLabel.Position = UDim2.fromScale(0.5, 0.188)
+	noticeLabel.Position = UDim2.fromScale(0.5, 0.155)
 	noticeLabel.Size = UDim2.fromScale(0.42, 0.036)
 	noticeLabel.TextColor3 = INK.gold
 	noticeLabel.Visible = false
@@ -645,7 +756,6 @@ end
 
 local function onPlayerState(snapshot: Types.PlayerSnapshot)
 	timeLabel.Text = withCommas(snapshot.time)
-	bankLabel.Text = `🏦 BANK  {withCommas(snapshot.bank)}`
 
 	-- A small pulse each time the balance goes up.
 	if shownTime >= 0 and snapshot.time > shownTime then
@@ -771,6 +881,7 @@ function HudController.init()
 	notice = Remotes.get("Notice")
 	requestSword = Remotes.get("RequestSword")
 	build()
+	HudController.registerPanel("Shop", HudController.setShopOpen)
 end
 
 function HudController.start()

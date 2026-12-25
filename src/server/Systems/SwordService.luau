@@ -86,15 +86,31 @@ local function ownedBy(player: Player): { [string]: boolean }
 	-- table to it is a type error.
 	local set: { [string]: boolean } = {}
 
-	-- Free swords are owned from the start.
+	-- Free swords are owned from the start. The owner's sword is not owned by
+	-- anyone; the owner may simply use it.
 	for _, stats in Config.SWORDS do
-		if stats.cost <= 0 then
+		if stats.cost <= 0 and not stats.ownerOnly then
 			set[stats.id] = true
 		end
 	end
 
 	owned[player] = set
 	return set
+end
+
+-- The owner flag is set by AdminService, on the server, so a client cannot
+-- give it to itself.
+local function isOwner(player: Player): boolean
+	return player:GetAttribute("IsOwner") == true
+end
+
+-- Whether a player may hold this sword: they own it, or it is the owner's
+-- and they are the owner.
+local function canUse(player: Player, stats: SwordStats): boolean
+	if stats.ownerOnly then
+		return isOwner(player)
+	end
+	return ownedBy(player)[stats.id] == true
 end
 
 --------------------------------------------------------------------------------
@@ -110,6 +126,11 @@ local function pushState(player: Player)
 	for id, has in ownedBy(player) do
 		if has then
 			table.insert(ownedList, id)
+		end
+	end
+	for _, stats in Config.SWORDS do
+		if stats.ownerOnly and isOwner(player) then
+			table.insert(ownedList, stats.id)
 		end
 	end
 	table.sort(ownedList)
@@ -159,7 +180,8 @@ function SwordService.loadOwned(player: Player, ids: { string }, equipped: strin
 		end
 	end
 
-	if byId[equipped] and set[equipped] then
+	local stats = byId[equipped]
+	if stats and canUse(player, stats) then
 		chosenSword[player] = equipped
 		if Character.isAlive(player.Character) then
 			SwordService.giveSword(player)
@@ -341,16 +363,137 @@ local function buildSword(stats: SwordStats): Tool
 
 	---------------------------------------------------------------- guard
 
-	piece(
-		"GuardCore",
-		"Part",
-		Vector3.new(0.34, 0.52, 0.36),
-		CFrame.new(0, 0, guardZ),
-		stats.guardColor,
-		Enum.Material.Metal
-	)
+	-- The block the guard grows from. The clock face takes its place on the
+	-- Time sword; a core thicker than the face would poke through it.
+	if stats.guardStyle ~= "Clock" then
+		piece(
+			"GuardCore",
+			"Part",
+			Vector3.new(0.34, 0.52, 0.36),
+			CFrame.new(0, 0, guardZ),
+			stats.guardColor,
+			Enum.Material.Metal
+		)
+	end
 
-	if stats.guardStyle == "Cross" then
+	if stats.guardStyle == "Clock" then
+		-- A clock face at the heart of the guard, showing on both faces of the
+		-- sword, with short straight quillons ending in gears.
+		piece(
+			"GuardBar",
+			"Part",
+			Vector3.new(0.22, 1.9, 0.2),
+			CFrame.new(0, 0, guardZ),
+			stats.guardColor,
+			Enum.Material.Metal
+		)
+		local function disc(
+			name: string,
+			thickness: number,
+			diameter: number,
+			y: number,
+			color: Color3,
+			material: Enum.Material
+		)
+			-- A cylinder runs along its own X, which is across the blade, so
+			-- its round faces show on both faces of the sword.
+			local part = piece(
+				name,
+				"Part",
+				Vector3.new(thickness, diameter, diameter),
+				CFrame.new(0, y, guardZ),
+				color,
+				material
+			);
+			(part :: Part).Shape = Enum.PartType.Cylinder
+			return part
+		end
+		for _, side in { -1, 1 } do
+			local tag = if side < 0 then "L" else "R"
+			disc(`Gear{tag}`, 0.3, 0.46, side * 0.98, stats.guardColor, Enum.Material.Metal)
+			for tooth = 0, 5 do
+				local a = tooth / 6 * math.pi * 2
+				piece(
+					`GearTooth{tag}`,
+					"Part",
+					Vector3.new(0.3, 0.1, 0.1),
+					CFrame.new(0, side * 0.98 + math.cos(a) * 0.26, guardZ + math.sin(a) * 0.26),
+					stats.guardColor,
+					Enum.Material.Metal
+				)
+			end
+		end
+		-- Thicker than the grip, so the top of the grip stays hidden inside.
+		disc("ClockRim", 0.42, 1.1, 0, stats.guardColor, Enum.Material.Metal)
+		disc("ClockFace", 0.48, 0.94, 0, Color3.fromRGB(246, 240, 226), Enum.Material.SmoothPlastic)
+		local ink = Color3.fromRGB(34, 28, 24)
+		for _, face in { -1, 1 } do
+			local x = face * 0.25
+			for mark = 0, 3 do
+				local a = mark * math.pi / 2
+				piece(
+					"ClockMark",
+					"Part",
+					Vector3.new(0.03, 0.05, 0.12),
+					CFrame.new(x, math.cos(a) * 0.36, guardZ + math.sin(a) * 0.36)
+						* CFrame.Angles(a, 0, 0),
+					ink,
+					Enum.Material.SmoothPlastic
+				)
+			end
+			-- Ten past ten, as clocks always are in pictures.
+			for _, hand in
+				{
+					{ angle = math.rad(-60), length = 0.26 },
+					{ angle = math.rad(60), length = 0.36 },
+				}
+			do
+				piece(
+					"ClockHand",
+					"Part",
+					Vector3.new(0.03, hand.length, 0.05),
+					CFrame.new(x, 0, guardZ)
+						* CFrame.Angles(hand.angle, 0, 0)
+						* CFrame.new(0, hand.length / 2, 0),
+					ink,
+					Enum.Material.SmoothPlastic
+				)
+			end
+		end
+	elseif stats.guardStyle == "Wings" then
+		-- Three feathers each side, fanning out and up toward the blade,
+		-- gold and pearl in turn.
+		local feathers = {
+			{ angle = math.rad(12), length = 1.5, color = stats.guardColor },
+			{ angle = math.rad(32), length = 1.25, color = stats.bladeColor },
+			{ angle = math.rad(52), length = 1, color = stats.guardColor },
+		}
+		for _, side in { -1, 1 } do
+			for index, feather in feathers do
+				local from = Vector2.new(side * 0.12, guardZ)
+				local to = from
+					+ Vector2.new(side * math.cos(feather.angle), -math.sin(feather.angle))
+						* feather.length
+				bar(
+					`Wing{if side < 0 then "L" else "R"}{index}`,
+					from,
+					to,
+					0.26 - index * 0.03,
+					0.2,
+					feather.color
+				)
+			end
+			-- A short curl back toward the pommel under the wing.
+			bar(
+				`WingCurl{if side < 0 then "L" else "R"}`,
+				Vector2.new(side * 0.12, guardZ),
+				Vector2.new(side * 0.55, guardZ + 0.28),
+				0.16,
+				0.18,
+				stats.guardColor
+			)
+		end
+	elseif stats.guardStyle == "Cross" then
 		piece(
 			"GuardBar",
 			"Part",
@@ -402,6 +545,20 @@ local function buildSword(stats: SwordStats): Tool
 		end
 	end
 
+	if stats.gemColor and stats.guardStyle ~= "Clock" then
+		for _, face in { -1, 1 } do
+			local gem = piece(
+				"GuardGem",
+				"Part",
+				Vector3.new(0.26, 0.26, 0.26),
+				CFrame.new(face * 0.17, 0, guardZ),
+				stats.gemColor,
+				Enum.Material.Neon
+			);
+			(gem :: Part).Shape = Enum.PartType.Ball
+		end
+	end
+
 	---------------------------------------------------------------- blade
 
 	local length = stats.bladeLength
@@ -432,8 +589,8 @@ local function buildSword(stats: SwordStats): Tool
 				"WedgePart",
 				Vector3.new(BLADE_THICKNESS, taper, length),
 				CFrame.Angles(0, 0, turn) * CFrame.new(0, stats.tipWidth / 2 + taper / 2, bladeMid),
-				stats.bladeColor,
-				stats.bladeMaterial
+				stats.edgeColor or stats.bladeColor,
+				stats.edgeMaterial or stats.bladeMaterial
 			)
 			edge.Reflectance = stats.bladeReflectance
 		end
@@ -447,7 +604,7 @@ local function buildSword(stats: SwordStats): Tool
 		Vector3.new(0.13, 0.13, length * 0.94),
 		CFrame.new(0, 0, bladeStart - length * 0.47) * CFrame.Angles(0, 0, math.rad(45)),
 		stats.ridgeColor,
-		stats.bladeMaterial
+		stats.ridgeMaterial or stats.bladeMaterial
 	)
 
 	-- Point: two wedges, same trick as the taper, meeting on the centre line.
@@ -510,16 +667,149 @@ local function buildSword(stats: SwordStats): Tool
 			NumberSequenceKeypoint.new(1, 1),
 		})
 		wisps.Color = ColorSequence.new(Color3.fromRGB(70, 40, 120), Color3.fromRGB(8, 6, 14))
+		wisps:SetAttribute("VisualEffect", true)
 		wisps.Parent = core
 	end
 
+	if stats.stars then
+		-- Tiny diamond specks scattered over both faces, the same pattern
+		-- every time.
+		local seed = 7
+		local function nextRandom(): number
+			seed = (seed * 1103515245 + 12345) % 2147483648
+			return seed / 2147483648
+		end
+		for index = 1, 18 do
+			local fraction = (index - 0.5) / 18 * 0.92 + (nextRandom() - 0.5) * 0.04
+			local width = stats.bladeWidth - (stats.bladeWidth - stats.tipWidth) * fraction
+			local y = (nextRandom() - 0.5) * (width - 0.16)
+			local face = if index % 2 == 0 then 1 else -1
+			local speck = 0.06 + nextRandom() * 0.05
+			piece(
+				"Star",
+				"Part",
+				Vector3.new(0.03, speck, speck),
+				CFrame.new(face * (BLADE_THICKNESS / 2 + 0.008), y, bladeStart - length * fraction)
+					* CFrame.Angles(math.rad(45), 0, 0),
+				if index % 3 == 0
+					then Color3.fromRGB(150, 230, 255)
+					else Color3.fromRGB(255, 255, 255),
+				Enum.Material.Neon
+			)
+		end
+
+		local dust = Instance.new("ParticleEmitter")
+		dust.Name = "Stardust"
+		dust.Rate = 5
+		dust.Lifetime = NumberRange.new(0.8, 1.4)
+		dust.Speed = NumberRange.new(0.1, 0.4)
+		dust.SpreadAngle = Vector2.new(180, 180)
+		dust.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.12),
+			NumberSequenceKeypoint.new(1, 0),
+		})
+		dust.Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(150, 120, 255))
+		dust.LightEmission = 1
+		dust:SetAttribute("VisualEffect", true)
+		dust.Parent = core
+	end
+
+	if stats.ticks then
+		-- Clock ticks down both edges, a long one every other.
+		for index = 1, 7 do
+			local fraction = index / 8
+			local width = stats.bladeWidth - (stats.bladeWidth - stats.tipWidth) * fraction
+			local long = index % 2 == 0
+			local mark = if long then 0.2 else 0.12
+			for _, side in { -1, 1 } do
+				piece(
+					"Tick",
+					"Part",
+					Vector3.new(BLADE_THICKNESS + 0.02, mark, 0.05),
+					CFrame.new(
+						0,
+						side * (width / 2 - mark / 2 - 0.05),
+						bladeStart - length * fraction
+					),
+					stats.ridgeColor,
+					Enum.Material.Metal
+				)
+			end
+		end
+	end
+
+	if stats.sparkles then
+		local glitter = Instance.new("ParticleEmitter")
+		glitter.Name = "Glitter"
+		glitter.Rate = 4
+		glitter.Lifetime = NumberRange.new(0.8, 1.4)
+		glitter.Speed = NumberRange.new(0.2, 0.6)
+		glitter.SpreadAngle = Vector2.new(180, 180)
+		glitter.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.16),
+			NumberSequenceKeypoint.new(1, 0),
+		})
+		glitter.Color = ColorSequence.new(stats.sparkles)
+		glitter.LightEmission = 1
+		glitter:SetAttribute("VisualEffect", true)
+		glitter.Parent = core
+	end
+
+	if stats.ownerTag then
+		-- The OWNER tag floats over the sword, wherever the blade is.
+		local tag = Instance.new("BillboardGui")
+		tag.Name = "OwnerTag"
+		tag.Adornee = core
+		tag.Size = UDim2.fromScale(3.4, 0.85)
+		tag.StudsOffsetWorldSpace = Vector3.new(0, length / 2 + stats.tipLength + 0.9, 0)
+		tag.MaxDistance = 80
+		tag.LightInfluence = 0
+		tag.Parent = core
+
+		local text = Instance.new("TextLabel")
+		text.Name = "Text"
+		text.BackgroundTransparency = 1
+		text.Size = UDim2.fromScale(1, 1)
+		text.Font = Enum.Font.FredokaOne
+		text.TextScaled = true
+		text.TextColor3 = Color3.new(1, 1, 1)
+		text.Text = "👑 OWNER"
+		text.Parent = tag
+
+		local gradient = Instance.new("UIGradient")
+		gradient.Color =
+			ColorSequence.new(Color3.fromRGB(255, 90, 90), Color3.fromRGB(255, 214, 96))
+		gradient.Parent = text
+
+		local outline = Instance.new("UIStroke")
+		outline.Color = Color3.fromRGB(60, 20, 10)
+		outline.Thickness = 1.5
+		outline.Parent = text
+	end
+
 	if stats.flames then
-		local fire = Instance.new("Fire")
-		fire.Heat = 5
-		fire.Size = 2.4
-		fire.Color = Color3.fromRGB(255, 132, 44)
-		fire.SecondaryColor = Color3.fromRGB(140, 20, 12)
-		fire.Parent = core
+		-- Small licks of flame all along the blade, instead of one big blob
+		-- of fire round it.
+		local flames = Instance.new("ParticleEmitter")
+		flames.Name = "Flames"
+		flames.Texture = "rbxasset://textures/particles/fire_main.dds"
+		flames.Rate = 28
+		flames.Lifetime = NumberRange.new(0.22, 0.42)
+		flames.Speed = NumberRange.new(0.4, 1.2)
+		flames.SpreadAngle = Vector2.new(180, 180)
+		flames.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.38),
+			NumberSequenceKeypoint.new(1, 0.05),
+		})
+		flames.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.25),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		flames.Color = ColorSequence.new(Color3.fromRGB(255, 180, 70), Color3.fromRGB(230, 50, 20))
+		flames.LightEmission = 0.9
+		flames.Acceleration = Vector3.new(0, 5, 0)
+		flames:SetAttribute("VisualEffect", true)
+		flames.Parent = core
 
 		local embers = Instance.new("ParticleEmitter")
 		embers.Name = "Embers"
@@ -534,6 +824,7 @@ local function buildSword(stats: SwordStats): Tool
 		embers.Color = ColorSequence.new(Color3.fromRGB(255, 200, 80), Color3.fromRGB(255, 70, 20))
 		embers.LightEmission = 1
 		embers.Acceleration = Vector3.new(0, 4, 0)
+		embers:SetAttribute("VisualEffect", true)
 		embers.Parent = core
 	end
 
@@ -557,6 +848,11 @@ local function buildSword(stats: SwordStats): Tool
 	trailTip.Name = "TrailTip"
 	trailTip.Position = Vector3.new(0, 0, bladeEnd - stats.tipLength * 0.7)
 	trailTip.Parent = handle
+
+	-- How far the sword runs each way along its length, so a shop icon can
+	-- frame it.
+	tool:SetAttribute("FrontZ", bladeEnd - stats.tipLength)
+	tool:SetAttribute("BackZ", gripEnd + 0.7)
 
 	local trail = Instance.new("Trail")
 	trail.Name = "SwingTrail"
@@ -919,7 +1215,12 @@ local function equipOrBuy(player: Player, id: string)
 
 	local set = ownedBy(player)
 
-	if not set[stats.id] then
+	if stats.ownerOnly then
+		if not isOwner(player) then
+			notice:FireClient(player, "Only the owner can use this sword.")
+			return
+		end
+	elseif not set[stats.id] then
 		-- Price comes from Config, never from the client.
 		if not TimeService.trySpend(player, stats.cost) then
 			local short = stats.cost - math.floor(TimeService.totalFor(player))
@@ -969,7 +1270,7 @@ local function buildPodium(stats: SwordStats, stand: CFrame, parent: Instance)
 	local model = Instance.new("Model")
 	model.Name = `{stats.id}Podium`
 
-	local accent = stats.glowColor or stats.guardColor
+	local accent = stats.trailColor
 
 	local function slab(
 		name: string,
@@ -993,7 +1294,7 @@ local function buildPodium(stats: SwordStats, stand: CFrame, parent: Instance)
 
 	-- A purchase pad: dark slab with a neon frame in the sword's own colour,
 	-- the way shop pads look in simulator spawns.
-	local padSize = 9
+	local padSize = 8
 	slab(
 		"Pad",
 		Vector3.new(padSize, 0.4, padSize),
@@ -1100,7 +1401,7 @@ local function buildPodium(stats: SwordStats, stand: CFrame, parent: Instance)
 	price.TextColor3 = if stats.cost > 0
 		then Color3.fromRGB(255, 206, 92)
 		else Color3.fromRGB(140, 235, 150)
-	price.Text = if stats.cost > 0 then `{stats.cost} TIME` else "FREE"
+	price.Text = if stats.cost > 0 then `{Format.commas(stats.cost)} TIME` else "FREE"
 	price.Parent = sign
 
 	local prompt = Instance.new("ProximityPrompt")
@@ -1123,13 +1424,59 @@ local function buildPodiums()
 		return
 	end
 
-	local stands = ArenaService.podiumCFrames(#Config.SWORDS)
-	for index, stats in Config.SWORDS do
+	local forSale: { SwordStats } = {}
+	for _, stats in Config.SWORDS do
+		if not stats.ownerOnly then
+			table.insert(forSale, stats)
+		end
+	end
+
+	local stands = ArenaService.podiumCFrames(#forSale)
+	for index, stats in forSale do
 		local stand = stands[index]
 		if stand then
 			buildPodium(stats, stand, folder)
 		end
 	end
+end
+
+-- A model of every sword, in ReplicatedStorage, for the shop's 3D icons. Same
+-- builder as the real thing, so an icon always matches the sword.
+local function buildTemplates()
+	local existing = ReplicatedStorage:FindFirstChild("SwordModels")
+	if existing then
+		existing:Destroy()
+	end
+	local folder = Instance.new("Folder")
+	folder.Name = "SwordModels"
+
+	for _, stats in Config.SWORDS do
+		local tool = buildSword(stats)
+		local model = Instance.new("Model")
+		model.Name = stats.id
+		model:SetAttribute("FrontZ", tool:GetAttribute("FrontZ"))
+		model:SetAttribute("BackZ", tool:GetAttribute("BackZ"))
+		for _, child in tool:GetChildren() do
+			if child:IsA("BasePart") then
+				child.Anchored = true
+				child.Parent = model
+				-- An icon needs only the shape.
+				for _, extra in child:GetChildren() do
+					if not extra:IsA("DataModelMesh") then
+						extra:Destroy()
+					end
+				end
+			end
+		end
+		local handle = model:FindFirstChild("Handle")
+		if handle and handle:IsA("BasePart") then
+			model.PrimaryPart = handle
+		end
+		tool:Destroy()
+		model.Parent = folder
+	end
+
+	folder.Parent = ReplicatedStorage
 end
 
 --------------------------------------------------------------------------------
@@ -1141,15 +1488,26 @@ local function onDied(victim: Player)
 	lastDamagedBy[victim] = nil
 	burnUntil[victim] = nil
 
-	if not record then
-		return
-	end
-	if os.clock() - record.at > CREDIT_WINDOW then
-		return
+	local killer: Player? = nil
+	if
+		record
+		and os.clock() - record.at <= CREDIT_WINDOW
+		and record.attacker ~= victim
+		and record.attacker.Parent ~= nil
+	then
+		killer = record.attacker
 	end
 
-	local killer = record.attacker
-	if killer == victim or killer.Parent == nil then
+	if not killer or not record then
+		-- Nobody to credit -- a reset, say. The carried time is lost all the
+		-- same, so resetting is no way to save it.
+		local lost = TimeService.loseAll(victim)
+		if lost > 0 then
+			notice:FireClient(
+				victim,
+				`You died and lost {Format.commas(lost)} time. Bank it to keep it safe!`
+			)
+		end
 		return
 	end
 
@@ -1173,6 +1531,16 @@ local function onDied(victim: Player)
 		stolen = if stolen > 0 then stolen else nil,
 	}
 	killFeed:FireAllClients(entry)
+end
+
+-- Seconds since this player was last hit, or nil if not recently. The bank
+-- uses it to refuse deposits mid-fight.
+function SwordService.secondsSinceHit(player: Player): number?
+	local record = lastDamagedBy[player]
+	if not record then
+		return nil
+	end
+	return os.clock() - record.at
 end
 
 -- Leaving the game mid-fight is not a way to keep your time: if someone hit
@@ -1263,6 +1631,7 @@ function SwordService.start()
 	-- Podiums are built in start(), not init(), because they need the arena
 	-- and the loader runs every init() before any start().
 	buildPodiums()
+	buildTemplates()
 
 	ProximityPromptService.PromptTriggered:Connect(function(prompt, player)
 		local id = prompt:GetAttribute("SwordId")

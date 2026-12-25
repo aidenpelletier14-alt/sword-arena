@@ -1,11 +1,11 @@
 --!strict
--- The bank panel. Opens when you use the prompt at the bank counter on the
--- plaza: what you carry on one side, what is safe in the bank on the other,
--- an amount box, and buttons to deposit or withdraw.
+-- The bank panel, opened from the BANK tab on the right edge: what you carry
+-- on one side, what is safe in the bank on the other, an amount box, and
+-- buttons to deposit or withdraw.
 --
--- The panel only asks. Every request goes to the server, which checks you
--- are standing at the bank and that the time is yours to move, and answers
--- with a message for the status line. Walking away closes the panel.
+-- The panel only asks. Every request goes to the server, which checks the
+-- time is yours to move (and refuses deposits right after you were hit), and
+-- answers with a message for the status line.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -36,20 +36,18 @@ local INK = {
 }
 
 local WIDTH, HEIGHT = 560, 430
--- Further than this from the counter and the panel closes itself.
-local CLOSE_DISTANCE = 22
 
 local CHIPS = { "100", "1k", "10k", "100k" }
 local SUFFIX: { [string]: number } = { k = 1e3, m = 1e6, b = 1e9, t = 1e12 }
 
 local BankController = {}
 
-local bankOpen: RemoteEvent
 local requestBank: RemoteEvent
 local bankReply: RemoteEvent
 local playerState: RemoteEvent
 
 local panel: Frame
+local tab: TextButton
 local fit: UIScale
 local carriedValue: TextLabel
 local bankValue: TextLabel
@@ -153,16 +151,6 @@ function BankController.parseAmount(raw: string): number?
 		return nil
 	end
 	return value
-end
-
-local function counterPosition(): Vector3?
-	local arena = workspace:FindFirstChild("Arena")
-	local bank = arena and arena:FindFirstChild("Bank")
-	local counter = bank and bank:FindFirstChild("BankCounter")
-	if counter and counter:IsA("BasePart") then
-		return counter.CFrame.Position
-	end
-	return nil
 end
 
 --------------------------------------------------------------------------------
@@ -296,7 +284,7 @@ local function build()
 		Enum.Font.Gotham,
 		INK.dim
 	).Text =
-		"Whoever kills you takes the time on you. Time in the bank is safe."
+		"You lose the time on you when you die. Time in the bank is safe."
 
 	local close = button(
 		"Close",
@@ -423,6 +411,11 @@ local function build()
 	)
 	status.Text = "Deposit before you go fighting!"
 
+	tab = HudController.makeTab(gui, "BankTab", "🏦", "BANK", HudController.TAB_Y.Bank, INK.green)
+	tab.Activated:Connect(function()
+		BankController.setOpen(not isOpen)
+	end)
+
 	refresh()
 	gui.Parent = player:WaitForChild("PlayerGui")
 end
@@ -448,7 +441,7 @@ function BankController.setOpen(open: boolean)
 	isOpen = open
 	if open then
 		-- One panel at a time.
-		HudController.setShopOpen(false)
+		HudController.closeOtherPanels("Bank")
 		fitToScreen()
 		refresh()
 		panel.Visible = true
@@ -468,7 +461,6 @@ end
 --------------------------------------------------------------------------------
 
 function BankController.init()
-	bankOpen = Remotes.get("BankOpen")
 	requestBank = Remotes.get("RequestBank")
 	bankReply = Remotes.get("BankReply")
 	playerState = Remotes.get("PlayerState")
@@ -476,10 +468,6 @@ function BankController.init()
 end
 
 function BankController.start()
-	bankOpen.OnClientEvent:Connect(function()
-		BankController.setOpen(true)
-	end)
-
 	bankReply.OnClientEvent:Connect(function(message: string, ok: boolean)
 		showStatus(message, ok)
 	end)
@@ -493,29 +481,9 @@ function BankController.start()
 		end
 	end)
 
-	HudController.onShopOpened(function()
-		if isOpen then
+	HudController.registerPanel("Bank", function(open: boolean)
+		if not open and isOpen then
 			BankController.setOpen(false)
-		end
-	end)
-
-	-- Walking away from the counter closes the panel.
-	task.spawn(function()
-		while true do
-			task.wait(0.5)
-			if isOpen then
-				local at = counterPosition()
-				local character = player.Character
-				local root = character and character:FindFirstChild("HumanoidRootPart")
-				if
-					at
-					and root
-					and root:IsA("BasePart")
-					and (root.Position - at).Magnitude > CLOSE_DISTANCE
-				then
-					BankController.setOpen(false)
-				end
-			end
 		end
 	end)
 end

@@ -28,30 +28,38 @@ Solo works: there are no rounds and no minimum player count.
 - **Time** is your currency, shown in the gold panel at the top of the screen
   and over your head. You earn 1 for every second you spend alive out on the
   snow.
-- **Whoever kills you takes all the time you are carrying.** Leaving the game
-  within a few seconds of being hit counts too: the player who hit you gets
-  it. The kill feed shows how much changed hands.
-- **The bank** is the stone building with columns on the south side of the
-  plaza, left of the gate. Walk up to the counter and press **E** to open it:
-  deposit some or all of your time to keep it safe, withdraw it to spend it.
-  Banked time can't be taken, but it can't be spent either until you withdraw
-  it. The bank only works at the counter, so you can't bank mid-fight. Your
-  banked time shows under your time at the top of the screen.
+- **When you die, you lose all the time you are carrying.** Whoever killed you
+  takes it; if nobody did (a reset, say), it is simply gone. Leaving the game
+  within a few seconds of being hit counts as a kill too: the player who hit
+  you gets it. The kill feed shows how much changed hands.
+- **The bank** opens from the **BANK** tab on the right edge, wherever you
+  are: deposit some or all of your time to keep it safe, withdraw it to spend
+  it. Banked time can't be taken, but it can't be spent either until you
+  withdraw it. One rule: no deposits for 10 seconds after you are hit, so a
+  fight you are losing can't be escaped by banking.
+- **Time orbs** float over the snow now and then: every 15 seconds there is a
+  20% chance one appears, up to four at once. Each holds a random amount up
+  to 1,500, most of them small. The colour gives it away — green, blue,
+  purple (around 500), gold, red — and the amount floats above it. Walk into
+  one to take it.
 - **Progress saves.** Carried time, banked time, kills, the swords you own and
   the one you were holding are all kept between visits.
-- **Time zones** appear on the snow as glowing rings with a sign counting down.
-  Rolls happen every 15 seconds:
+- **Time zones** appear on the snow: a thin ring with a circle of dashes
+  turning inside it, a soft tint, and a sign counting down. Rolls happen every
+  15 seconds:
   - **Gold — 2x.** 25% a roll, around the candy canes, up to two at once, a
     minute each. A second gold zone always appears across the map from the
     first.
   - **Red — 3x.** 15% a roll, out among the pines, one at a time, 30 seconds.
   - **Purple — 5x.** 6.5% a roll, anywhere on the open snow, one at a time,
     20 seconds.
+  - **Black — 10x.** 2% a roll, anywhere on the open snow, one at a time,
+    15 seconds. Pitch black.
 - Click to **slash**, double-click for a **heavy strike** — more damage, longer
   cooldown, and it hits where you stand. Both swing straight, like the classic
   Roblox sword: the blade tips out in front of you and back, and the heavy
-  strike holds it there a moment. Every swing draws a trail through the air;
-  hits throw sparks and flash the target.
+  strike holds it there a moment. Everyone sees everyone's swings. Every
+  swing draws a trail through the air; hits throw sparks and flash the target.
 - Everyone has a **name tag** with their time and display name. The two
   **leaderboards** on the west side of the plaza rank the server by time and
   by kills.
@@ -60,17 +68,31 @@ Solo works: there are no rounds and no minimum player count.
   through the same server-side check. Purchases are saved. Swords are paid
   for with the time you carry, so withdraw from the bank first if you need to.
 - You get 3 seconds of spawn protection, dropped the moment you swing.
+- The **SETTINGS** tab, under SWORDS: field of view (up to 120), visual
+  effects on or off (snowfall, trails, sparkles and flames; swings always
+  show), outlines round other players' hitboxes, and an **auto clicker** that
+  swings for you while your sword is out, at up to 8 clicks a second. Each
+  sword's cooldown still applies, here and on the server, so it is never
+  faster than clicking. Settings last for the visit.
+- Down the right edge, top to bottom: **OWNER** (owner only), **BANK**,
+  **SWORDS**, **SETTINGS**. Opening one panel closes the others.
 
 ### The swords
 
-| Sword | Cost | Slash | Heavy | Cooldown | Look | Effect |
-| --- | --- | --- | --- | --- | --- | --- |
-| Regular | free | 25 | 50 | 0.50s | The classic: steel blade, gold crescent guard, blue-and-white wrapped grip, gold pommel | — |
-| Fire | 500 | 38 | 70 | 0.60s | Crimson all over, twisted guard, flames and embers | Burns the target: 6 damage/sec for 4s |
-| Void | 1.5k | 34 | 66 | 0.35s | Black, broad and long, pale cracks across the blade, plain cross guard | Longest reach, heals you for 35% of damage dealt |
+Every sword hits the same — 25 a slash, 50 a heavy strike, 0.5s and 1.1s
+cooldowns — so a dearer sword is a look, not an edge. Galaxy and Time reach a
+little further, without a longer blade.
 
-Burn refreshes rather than stacks, and a burn kill is credited to whoever lit
-the fire.
+| Sword | Cost | Reach | Look |
+| --- | --- | --- | --- |
+| Regular | free | standard | The classic: steel blade, gold crescent guard, blue-and-white wrapped grip, gold pommel |
+| Fire | 500 | standard | Crimson, a glowing heated ridge, small flames and embers, twisted guard |
+| Void | 1.5k | standard | Black, broad and long, pale cracks across the blade, plain cross guard |
+| Galaxy | 3k | +1 stud | Deep indigo with tiny stars on both faces, a violet glowing ridge, a silver crescent guard with a cyan gem |
+| Time | 5.5k | +1.5 studs | Polished brass with clock ticks down the blade, a clock face for a guard, gears on the quillons |
+| Owner | owner only | standard | Pearl blade with glowing gold edges, golden wings, a ruby at the heart, and the OWNER tag floating over it |
+
+The shop shows a 3D picture of each real sword, built from the same models.
 
 ## How it is put together
 
@@ -90,7 +112,8 @@ returns a table with `init` and/or `start`.
 | `server/Systems/ArenaService` | Builds the world — floor, plaza, gates, wall, roof, decorations — and owns the spawn and the safe-zone test |
 | `server/Systems/SwordService` | Builds the swords and plaza pads, validates swings, hit detection, damage, effects, purchases, kill credit |
 | `server/Systems/TimeService` | Owns both balances, carried and banked: earning, spending, moving to and from the bank, handing a victim's time to their killer, and what a second is worth where you stand |
-| `server/Systems/BankService` | Builds the bank on the plaza and handles deposits and withdrawals, checking the player is at the counter |
+| `server/Systems/BankService` | Deposits and withdrawals from the BANK tab, refusing deposits straight after a hit |
+| `server/Systems/OrbService` | Spawns time orbs on the snow and pays out the one you walk into |
 | `server/Systems/DataService` | Saving and loading: retries, one server at a time per save, autosave every minute, on leaving and at shutdown |
 | `server/Systems/ZoneService` | Spawns, counts down and clears the 2x and 3x time zones |
 | `server/Systems/AdminService` | Owner chat commands, and who counts as the owner |
@@ -99,7 +122,9 @@ returns a table with `init` and/or `start`.
 | `server/Systems/StatsService` | The player list's Kills, Time and Bank columns |
 | `client/Controllers/SwordController` | Mouse input, the swing animation and trail, hit sparks and camera kick |
 | `client/Controllers/HudController` | Time and bank balances, zone status, sword shop, kill feed |
-| `client/Controllers/BankController` | The bank panel: both balances, an amount box, deposit and withdraw buttons |
+| `client/Controllers/BankController` | The BANK tab and its panel: both balances, an amount box, deposit and withdraw buttons |
+| `client/Controllers/SettingsController` | The SETTINGS tab: field of view, visual effects, hitbox outlines, the auto clicker |
+| `client/Controllers/WorldController` | Spins the zone rings, bobs the orbs, switches visual effects, draws hitbox outlines |
 | `client/Controllers/OwnerPanelController` | The OWNER tab and its five-tab panel, shown only to the owner |
 
 Only `TimeService` can create, move or destroy time. `SwordService` asks it to
@@ -159,7 +184,7 @@ Anyone else who types one is told no.
 | `/timeout <player> <length> [reason]` | Bans them for a while: `30s`, `10m`, `2h`, `1d` |
 | `/unban <username>` | Lifts a ban or timeout |
 
-The owner also gets an **OWNER** tab above the SWORDS tab. It opens a panel
+The owner also gets an **OWNER** tab at the top of the right edge. It opens a panel
 with five tabs along the top, in order:
 
 | Tab | Does |
@@ -303,12 +328,21 @@ lune run tools/smoke.luau smoke.rbxl boot
   scans every part in the arena for a NaN transform. It checks there are no
   lamps, no fairy lights and no neon right round the spawn. It drives the
   owner panel's server side as the owner, as a stranger and with malformed
-  input. Then the bank: it checks the building has its counter, prompt, vault
-  and sign and that nothing else on the plaza stands inside it; deposits,
-  withdraws and "all"; sends junk amounts and actions; and tries to bank from
-  the dais, the open snow, while dead and while loading. It lands a real
-  killing slash and checks the killer gets every carried second and the bank
-  is untouched, and that leaving mid-fight hands your time over. Then saving,
+  input. Then the swords: every one hits the same and only Galaxy and Time
+  reach further; five pads fit under the stall and the Owner sword has none;
+  Galaxy has its stars, Time its clock, Fire small flames and no fire blob;
+  there is a 3D model of each for the shop; and only the owner can hold the
+  Owner sword, which wears the OWNER tag. Then the zones: the 10x black zone,
+  and every zone with one thin ring, a soft tint, circling dashes and no big
+  glow. Then the orbs: values stay in tens up to 1,500 and big ones are rare,
+  colours follow value, and walking into one pays once while touching it from
+  far away pays nothing. Then the snow: snow caps on every tree tier, no blobs
+  left, and real terrain drifts. Then the bank: deposits, withdraws and "all"
+  from anywhere; junk amounts and actions; refusals while loading and for 10
+  seconds after a hit. It lands a real killing slash and checks the killer
+  gets every carried second and the bank is untouched, that a death with no
+  killer still loses the time, and that leaving mid-fight hands your time
+  over. Then saving,
   against an in-memory DataStore: a player leaves and rejoins and gets back
   their time, bank, kills and swords; a Studio save that won't load is never
   written over; and with two stand-in live servers, only one can load a save
@@ -324,11 +358,19 @@ lune run tools/smoke.luau smoke.rbxl boot
   owner panel and works through it: the five tabs are there and in order,
   each shows only its page, every page's button says the right thing and
   sends the right action, BAN needs a player and two presses and refuses an
-  owner, and the status bar shows the server's reply. Last, the bank panel:
-  amounts like 2,500, 2.5k and 1m parse and junk doesn't, it opens on the
-  server's word with both balances, every button sends exactly what it says,
+  owner, and the status bar shows the server's reply. Then the bank panel:
+  amounts like 2,500, 2.5k and 1m parse and junk doesn't, the BANK tab opens
+  it with both balances, every button sends exactly what it says,
   the status line shows the server's answer, dying closes it, and the kill
-  feed shows the time that changed hands.
+  feed shows the time that changed hands. Last, settings and the world: the
+  tabs run OWNER, BANK, SWORDS, SETTINGS and only one panel opens at a time;
+  field of view stops at 120; visual effects start on and switch emitters off
+  and on; another player's swing moves the weld that holds their sword (the
+  bug where friends saw you swing a sword that never moved), with the trail
+  following the effects setting; hitbox outlines appear and go; the auto
+  clicker sends one plain slash, never through the cooldown, never on the
+  plaza, with CPS held between 1 and 8; and every shop row has a 3D icon and
+  no glow box.
 - **boot** runs the real `init.server.luau`, with broken leftover modules
   planted in the place, and checks they are cleaned up and nothing is
   reported as an error.
@@ -340,6 +382,11 @@ intended, not that they look right.
 
 - Renaming `SAVE.STORE_NAME` in Config starts everyone from zero. Don't
   change it once players have progress.
+- Settings (field of view, effects, hitboxes, auto clicker) are not saved;
+  they reset each visit.
+- Lune's own `CFrame.lookAt` points parts at the mirror image of their target.
+  Roblox's is right, so the game is unaffected, but the smoke test swaps in a
+  correct one so its stand-in world matches Roblox.
 - Spawn protection is a plain ForceField, so a player who never swings is
   invulnerable until they do. The plaza is separate and always safe.
 - Each module is required in its own `pcall`, so one broken module cannot take

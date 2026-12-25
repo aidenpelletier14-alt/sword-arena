@@ -1,5 +1,5 @@
 --!strict
--- The owner's control panel. An OWNER tab above the SWORDS tab opens it; tabs
+-- The owner's control panel. An OWNER tab at the top of the right edge opens it; tabs
 -- along the top, in order -- Give Time to Me, Give Time to Everyone, Ban,
 -- Timeout, Kick -- each open one page that does one job: a short explanation,
 -- the inputs it needs, and one big button that says exactly what it will do.
@@ -746,7 +746,7 @@ local function build()
 	tab = Instance.new("TextButton")
 	tab.Name = "OwnerTab"
 	tab.AnchorPoint = Vector2.new(1, 0.5)
-	tab.Position = UDim2.fromScale(0.99, 0.41)
+	tab.Position = UDim2.fromScale(0.99, HudController.TAB_Y.Owner)
 	tab.Size = UDim2.fromScale(0.095, 0.075)
 	tab.BackgroundColor3 = INK.panel
 	tab.BackgroundTransparency = 0.1
@@ -943,7 +943,7 @@ function OwnerPanelController.setOpen(open: boolean)
 	isOpen = open
 	if open then
 		-- One panel at a time.
-		HudController.setShopOpen(false)
+		HudController.closeOtherPanels("Owner")
 		fitToScreen()
 		OwnerPanelController.refresh()
 		panel.Visible = true
@@ -985,8 +985,8 @@ function OwnerPanelController.start()
 		OwnerPanelController.refresh()
 	end)
 
-	HudController.onShopOpened(function()
-		if isOpen then
+	HudController.registerPanel("Owner", function(open: boolean)
+		if not open and isOpen then
 			OwnerPanelController.setOpen(false)
 		end
 	end)

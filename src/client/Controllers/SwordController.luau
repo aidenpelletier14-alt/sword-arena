@@ -15,6 +15,8 @@ local Config = require(Shared:WaitForChild("Config"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 local Types = require(Shared:WaitForChild("Types"))
 
+local SettingsController = require(script.Parent:WaitForChild("SettingsController"))
+
 type SwordStats = Config.SwordStats
 type SwingKind = Types.SwingKind
 
@@ -32,6 +34,11 @@ local requestSwing: RemoteEvent
 local swingEffect: RemoteEvent
 local hitConfirm: RemoteEvent
 local hitSpark: RemoteEvent
+local playerState: RemoteEvent
+
+-- From the last PlayerState: whether we stand on the plaza, where swings do
+-- nothing, so the auto clicker rests there.
+local standingSafe = true
 
 local byId: { [string]: SwordStats } = {}
 for _, stats in Config.SWORDS do
@@ -53,8 +60,12 @@ local lastLunge = 0
 -- the shoulder joint instead, and on avatars without the joint it looked for,
 -- the sword simply never moved.)
 --
--- Grip is changed on this client only. Every client animates every swing it
--- is told about, so everyone sees it; the server's copy is never touched.
+-- Every client animates every swing it is told about, so everyone sees it.
+-- What it moves is the RightGrip weld that holds the sword in the hand: its
+-- C1 is the grip. Changing Tool.Grip alone only moved the sword on your own
+-- screen -- on everyone else's, the weld holding your sword did not follow,
+-- so your friends saw you swing a sword that never moved. Tool.Grip is the
+-- fallback for a sword that has no weld yet.
 
 type Frame = {
 	-- How far the blade is turned from upright: negative swings it back over
@@ -141,6 +152,20 @@ end
 local restGrips: { [Tool]: CFrame } = {}
 local swingTokens: { [Tool]: number } = {}
 
+-- The weld holding `handle` in the character's hand, if it has one.
+function SwordController.gripWeldFor(character: Model, handle: Instance): JointInstance?
+	for _, descendant in character:GetDescendants() do
+		if
+			descendant.Name == "RightGrip"
+			and descendant:IsA("JointInstance")
+			and descendant.Part1 == handle
+		then
+			return descendant
+		end
+	end
+	return nil
+end
+
 local function playSwing(character: Model, kind: SwingKind)
 	local tool = character:FindFirstChild("Sword")
 	if not tool or not tool:IsA("Tool") then
@@ -148,6 +173,9 @@ local function playSwing(character: Model, kind: SwingKind)
 	end
 
 	local handle = tool:FindFirstChild("Handle")
+	local weld: JointInstance? = if handle
+		then SwordController.gripWeldFor(character, handle)
+		else nil
 	local trail: Trail? = nil
 	if handle then
 		local sound = handle:FindFirstChild(if kind == "Lunge" then "LungeSound" else "SlashSound")
@@ -155,7 +183,8 @@ local function playSwing(character: Model, kind: SwingKind)
 			sound:Play()
 		end
 		local found = handle:FindFirstChild("SwingTrail")
-		if found and found:IsA("Trail") then
+		-- Trails are a visual effect, and can be turned off in Settings.
+		if found and found:IsA("Trail") and SettingsController.get("effects") then
 			trail = found
 		end
 	end
@@ -183,11 +212,13 @@ local function playSwing(character: Model, kind: SwingKind)
 			if trail then
 				trail.Enabled = frame.trail
 			end
-			TweenService:Create(
-				tool,
-				TweenInfo.new(frame.time, frame.style, frame.direction),
-				{ Grip = SwordController.gripFor(restGrip, frame.aim, frame.roll) }
-			):Play()
+			local grip = SwordController.gripFor(restGrip, frame.aim, frame.roll)
+			local info = TweenInfo.new(frame.time, frame.style, frame.direction)
+			if weld and weld.Parent then
+				TweenService:Create(weld, info, { C1 = grip }):Play()
+			else
+				TweenService:Create(tool, info, { Grip = grip }):Play()
+			end
 			task.wait(frame.time)
 		end
 		if trail and swingTokens[tool] == token then
@@ -205,6 +236,9 @@ local function sparksAt(character: Model, color: Color3)
 	if not root or not root:IsA("BasePart") then
 		return
 	end
+
+	-- The flash always shows; the burst of sparks is a visual effect.
+	local showSparks = SettingsController.get("effects") == true
 
 	local anchor = Instance.new("Part")
 	anchor.Name = "HitSpark"
@@ -230,7 +264,9 @@ local function sparksAt(character: Model, color: Color3)
 	burst.Color = ColorSequence.new(color)
 	burst.LightEmission = 1
 	burst.Parent = anchor
-	burst:Emit(18)
+	if showSparks then
+		burst:Emit(18)
+	end
 
 	-- A quick white flash over the victim, so a hit reads even mid-crowd.
 	local flash = Instance.new("Highlight")
@@ -278,10 +314,10 @@ local function equippedStats(): SwordStats
 	return (if typeof(id) == "string" then byId[id] else nil) or byId[Config.DEFAULT_SWORD]
 end
 
-local function onActivated()
+-- Swings if the sword's cooldown allows, drawing it straight away and asking
+-- the server. Returns whether it swung.
+local function trySwing(kind: SwingKind): boolean
 	local now = os.clock()
-	local kind: SwingKind = if now - lastActivation <= DOUBLE_CLICK_WINDOW then "Lunge" else "Slash"
-	lastActivation = now
 
 	-- Mirror the server's cooldowns, so the swing drawn now is one it will
 	-- accept. Drawn straight away rather than waiting for the server to echo
@@ -289,13 +325,13 @@ local function onActivated()
 	local stats = equippedStats()
 	if kind == "Lunge" then
 		if now - lastLunge < stats.lungeCooldown + COOLDOWN_MARGIN then
-			return
+			return false
 		end
 		lastLunge = now
 		lastSlash = now
 	else
 		if now - lastSlash < stats.slashCooldown + COOLDOWN_MARGIN then
-			return
+			return false
 		end
 		lastSlash = now
 	end
@@ -305,6 +341,29 @@ local function onActivated()
 		playSwing(character, kind)
 	end
 	requestSwing:FireServer(kind)
+	return true
+end
+
+local function onActivated()
+	local now = os.clock()
+	local kind: SwingKind = if now - lastActivation <= DOUBLE_CLICK_WINDOW then "Lunge" else "Slash"
+	lastActivation = now
+	trySwing(kind)
+end
+
+-- One auto click: a plain slash, only while the sword is out and off the
+-- plaza. Auto clicks never count toward a double-click, so the auto clicker
+-- does not turn into a stream of heavy strikes. Exposed for the smoke test.
+function SwordController.autoClick(): boolean
+	if not SettingsController.get("autoClick") or standingSafe then
+		return false
+	end
+	local character = player.Character
+	local tool = if character then character:FindFirstChild("Sword") else nil
+	if not tool or not tool:IsA("Tool") then
+		return false
+	end
+	return trySwing("Slash")
 end
 
 -- Tools already wired up. A sword passes through two watched containers --
@@ -348,6 +407,7 @@ function SwordController.init()
 	swingEffect = Remotes.get("SwingEffect")
 	hitConfirm = Remotes.get("HitConfirm")
 	hitSpark = Remotes.get("HitSpark")
+	playerState = Remotes.get("PlayerState")
 end
 
 function SwordController.start()
@@ -387,6 +447,24 @@ function SwordController.start()
 	if player.Character then
 		onCharacter(player.Character)
 	end
+
+	playerState.OnClientEvent:Connect(function(snapshot: Types.PlayerSnapshot)
+		standingSafe = snapshot.safe or not snapshot.alive
+	end)
+
+	-- The auto clicker: clicks at the chosen rate, capped. Each click still
+	-- has to pass the sword's cooldown, here and again on the server.
+	task.spawn(function()
+		while true do
+			local cps = math.clamp(
+				tonumber(SettingsController.get("cps")) or 1,
+				1,
+				Config.SETTINGS.AUTO_CLICK_MAX_CPS
+			)
+			task.wait(1 / cps)
+			SwordController.autoClick()
+		end
+	end)
 end
 
 return SwordController
